@@ -25,6 +25,10 @@ interface SpeechRecognitionLike {
   stop: () => void;
 }
 
+interface NativeVoiceBridge {
+  postMessage: (msg: string) => void;
+}
+
 export type VoiceGenieState =
   | "off"
   | "waiting_wake"
@@ -39,7 +43,7 @@ interface UseWakeWordGenieOptions {
   onError?: (message: string) => void;
 }
 
-const WAKE_WORD_RE = /\b(?:hey\s+)?(?:twiggy\s+genie|twiggy|genie)\b[,:\s]*/i;
+const WAKE_WORD_RE = /\b(?:hey\s+)?(?:twiggy\s+genie|tiwggy\s+genie|twiggy|genie)\b[,:\s]*/i;
 
 const FEMALE_VOICE_HINTS = [
   "neerja",
@@ -87,7 +91,6 @@ function pickPoliteFemaleVoice(
       score += 60 - hintIdx;
     }
 
-    // Penalize obvious male voices
     if (/\b(male|david|mark|ravi|hemant|prabhat|madhur|daniel|alex|george)\b/i.test(name)) {
       score -= 80;
     }
@@ -111,6 +114,13 @@ function stripMarkdownForSpeech(text: string): string {
     .slice(0, 280);
 }
 
+function getNativeBridge(): NativeVoiceBridge | null {
+  if (typeof window === "undefined") return null;
+  const bridge = (window as unknown as { TwiggyVoiceBridge?: NativeVoiceBridge })
+    .TwiggyVoiceBridge;
+  return bridge && typeof bridge.postMessage === "function" ? bridge : null;
+}
+
 export function useWakeWordGenie({
   userName,
   hinglish,
@@ -131,42 +141,33 @@ export function useWakeWordGenie({
   const callbacksRef = useRef({ onCommand, onWakeGreeting, onError, userName, hinglish });
   callbacksRef.current = { onCommand, onWakeGreeting, onError, userName, hinglish };
 
-  useEffect(() => {
-    if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
-    const loadVoices = () => {
-      voicesRef.current = window.speechSynthesis.getVoices();
-    };
-    loadVoices();
-    window.speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
-    return () => {
-      window.speechSynthesis.removeEventListener?.("voiceschanged", loadVoices);
-    };
-  }, []);
-
   const setVoiceState = useCallback((next: VoiceGenieState) => {
     stateRef.current = next;
     setState(next);
   }, []);
 
-  useEffect(() => {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionLike;
-      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-    };
-    setSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
-    return () => {
-      enabledRef.current = false;
-      if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
-      recRef.current?.stop();
-      if (typeof window !== "undefined" && "speechSynthesis" in window) {
-        window.speechSynthesis.cancel();
-      }
-    };
-  }, []);
-
   const speak = useCallback(
     (rawText: string, afterSpeakState: VoiceGenieState = "waiting_wake") => {
       const clean = stripMarkdownForSpeech(rawText);
+      const nativeBridge = getNativeBridge();
+
+      if (nativeBridge) {
+        if (!clean) {
+          if (enabledRef.current) setVoiceState(afterSpeakState);
+          return;
+        }
+        setVoiceState("speaking");
+        nativeBridge.postMessage(
+          JSON.stringify({
+            action: "speak",
+            text: clean,
+            afterState: afterSpeakState,
+            hinglish: callbacksRef.current.hinglish,
+          })
+        );
+        return;
+      }
+
       if (!clean || typeof window === "undefined" || !("speechSynthesis" in window)) {
         if (enabledRef.current) setVoiceState(afterSpeakState);
         return;
@@ -212,7 +213,119 @@ export function useWakeWordGenie({
     [setVoiceState]
   );
 
+  const handleRecognizedText = useCallback(
+    (rawText: string, isFinal: boolean) => {
+      if (stateRef.current === "speaking") return;
+      const trimmed = rawText.trim();
+      if (trimmed) setLiveTranscript(trimmed);
+      if (!isFinal || !trimmed) return;
+
+      if (stateRef.current === "listening_command") {
+        if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
+        setLiveTranscript("");
+        const cleaned = trimmed.replace(WAKE_WORD_RE, "").trim() || trimmed;
+        setVoiceState("waiting_wake");
+        callbacksRef.current.onCommand(cleaned);
+        return;
+      }
+
+      if (stateRef.current === "waiting_wake" && WAKE_WORD_RE.test(trimmed)) {
+        const remainder = trimmed.replace(WAKE_WORD_RE, "").trim();
+        setLiveTranscript("");
+
+        if (remainder.length >= 3) {
+          callbacksRef.current.onCommand(remainder);
+        } else {
+          const name = callbacksRef.current.userName?.trim();
+          const greeting = name
+            ? `Hi ${name}! How can I help you with your food order today?`
+            : "Hi! How can I help you with your food order today?";
+          callbacksRef.current.onWakeGreeting(greeting);
+          speak(greeting, "listening_command");
+        }
+      }
+    },
+    [setVoiceState, speak]
+  );
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+
+    const nativeBridge = getNativeBridge();
+    const win = window as unknown as {
+      SpeechRecognition?: new () => SpeechRecognitionLike;
+      webkitSpeechRecognition?: new () => SpeechRecognitionLike;
+      __twiggyNativeVoice?: {
+        onSpeakDone?: (data: { afterState?: VoiceGenieState }) => void;
+        onSpeechResult?: (data: { transcript?: string; isFinal?: boolean }) => void;
+      };
+    };
+
+    if (nativeBridge) {
+      setSupported(true);
+      win.__twiggyNativeVoice = {
+        onSpeakDone: (data) => {
+          if (!enabledRef.current) {
+            setVoiceState("off");
+            return;
+          }
+          const next = data?.afterState || "waiting_wake";
+          setVoiceState(next);
+          if (next === "listening_command") {
+            if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
+            commandTimerRef.current = window.setTimeout(() => {
+              if (enabledRef.current && stateRef.current === "listening_command") {
+                setVoiceState("waiting_wake");
+              }
+            }, 12000);
+          }
+        },
+        onSpeechResult: (data) => {
+          handleRecognizedText(data?.transcript || "", Boolean(data?.isFinal));
+        },
+      };
+    } else {
+      setSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
+    }
+
+    if ("speechSynthesis" in window) {
+      const loadVoices = () => {
+        voicesRef.current = window.speechSynthesis.getVoices();
+      };
+      loadVoices();
+      window.speechSynthesis.addEventListener?.("voiceschanged", loadVoices);
+      return () => {
+        enabledRef.current = false;
+        if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
+        recRef.current?.stop();
+        window.speechSynthesis.cancel();
+        window.speechSynthesis.removeEventListener?.("voiceschanged", loadVoices);
+        delete win.__twiggyNativeVoice;
+        nativeBridge?.postMessage(JSON.stringify({ action: "stop" }));
+      };
+    }
+
+    return () => {
+      enabledRef.current = false;
+      if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
+      recRef.current?.stop();
+      delete win.__twiggyNativeVoice;
+      nativeBridge?.postMessage(JSON.stringify({ action: "stop" }));
+    };
+  }, [handleRecognizedText, setVoiceState]);
+
   const startRecognition = useCallback(() => {
+    const nativeBridge = getNativeBridge();
+    if (nativeBridge) {
+      nativeBridge.postMessage(
+        JSON.stringify({
+          action: "startListening",
+          hinglish: callbacksRef.current.hinglish,
+        })
+      );
+      return;
+    }
+
     const win = window as unknown as {
       SpeechRecognition?: new () => SpeechRecognitionLike;
       webkitSpeechRecognition?: new () => SpeechRecognitionLike;
@@ -237,39 +350,10 @@ export function useWakeWordGenie({
         else interim += ` ${text}`;
       }
 
-      const display = (finalChunk || interim).trim();
-      if (display) setLiveTranscript(display);
-
-      const finalText = finalChunk.trim();
-      if (!finalText) return;
-
-      // Ignore speech while in command mode vs wake-word mode
-      if (stateRef.current === "listening_command") {
-        if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
-        setLiveTranscript("");
-        // Strip accidental repeated wake word if user said it again
-        const cleaned = finalText.replace(WAKE_WORD_RE, "").trim() || finalText;
-        setVoiceState("waiting_wake");
-        callbacksRef.current.onCommand(cleaned);
-        return;
-      }
-
-      if (stateRef.current === "waiting_wake" && WAKE_WORD_RE.test(finalText)) {
-        const remainder = finalText.replace(WAKE_WORD_RE, "").trim();
-        setLiveTranscript("");
-
-        if (remainder.length >= 3) {
-          // User said wake word + command in one sentence (e.g. "Hey Twiggy Genie, order biryani under 300")
-          callbacksRef.current.onCommand(remainder);
-        } else {
-          // Wake word only -> greet by name and listen for the order!
-          const name = callbacksRef.current.userName?.trim();
-          const greeting = name
-            ? `Hi ${name}! How can I help you with your food order today?`
-            : "Hi! How can I help you with your food order today?";
-          callbacksRef.current.onWakeGreeting(greeting);
-          speak(greeting, "listening_command");
-        }
+      if (finalChunk.trim()) {
+        handleRecognizedText(finalChunk, true);
+      } else if (interim.trim()) {
+        handleRecognizedText(interim, false);
       }
     };
 
@@ -303,7 +387,7 @@ export function useWakeWordGenie({
     } catch {
       // ignore double start
     }
-  }, [setVoiceState, speak]);
+  }, [handleRecognizedText, setVoiceState]);
 
   const enableWakeWord = useCallback(() => {
     if (enabledRef.current) return;
@@ -318,6 +402,7 @@ export function useWakeWordGenie({
       if (commandTimerRef.current) window.clearTimeout(commandTimerRef.current);
       recRef.current?.stop();
       recRef.current = null;
+      getNativeBridge()?.postMessage(JSON.stringify({ action: "stop" }));
       if (typeof window !== "undefined" && "speechSynthesis" in window) {
         window.speechSynthesis.cancel();
       }

@@ -36,6 +36,8 @@ dependencies:
   webview_flutter_android: ^4.10.0
   permission_handler: ^11.4.0
   shared_preferences: ^2.5.3
+  flutter_tts: ^4.2.3
+  speech_to_text: ^7.3.0
 
 dev_dependencies:
   flutter_test:

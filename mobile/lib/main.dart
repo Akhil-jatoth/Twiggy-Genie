@@ -1,7 +1,11 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_tts/flutter_tts.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:speech_to_text/speech_to_text.dart';
 import 'package:webview_flutter/webview_flutter.dart';
 import 'package:webview_flutter_android/webview_flutter_android.dart';
 
@@ -62,6 +66,14 @@ class _GenieWebShellState extends State<GenieWebShell> {
   static const _prefKeyUrl = 'twiggy_server_url';
 
   WebViewController? _controller;
+  final FlutterTts _tts = FlutterTts();
+  final SpeechToText _stt = SpeechToText();
+  bool _sttInitialized = false;
+  bool _voiceActive = false;
+  bool _isSpeaking = false;
+  String _afterSpeakState = 'waiting_wake';
+  bool _hinglish = false;
+
   String _serverUrl = kDefaultUrl;
   bool _ready = false;
   bool _loading = true;
@@ -73,8 +85,158 @@ class _GenieWebShellState extends State<GenieWebShell> {
     _initApp();
   }
 
+  @override
+  void dispose() {
+    _tts.stop();
+    _stt.stop();
+    super.dispose();
+  }
+
+  Future<void> _initVoiceEngines() async {
+    await _tts.setLanguage('en-IN');
+    await _tts.setPitch(1.08);
+    await _tts.setSpeechRate(0.48);
+    await _tts.awaitSpeakCompletion(true);
+
+    // Prefer a polite Indian/English female voice if available on the device
+    try {
+      final rawVoices = await _tts.getVoices;
+      if (rawVoices is List) {
+        Map<Object?, Object?>? chosen;
+        for (final item in rawVoices) {
+          if (item is Map) {
+            final name = (item['name'] ?? '').toString().toLowerCase();
+            final locale = (item['locale'] ?? '').toString().toLowerCase();
+            if (locale.startsWith('en-in') &&
+                (name.contains('female') ||
+                    name.contains('neerja') ||
+                    name.contains('heera') ||
+                    name.contains('iob') ||
+                    name.contains('ena') ||
+                    name.contains('local'))) {
+              chosen = item;
+              break;
+            }
+          }
+        }
+        if (chosen != null) {
+          await _tts.setVoice({
+            'name': chosen['name'].toString(),
+            'locale': chosen['locale'].toString(),
+          });
+        }
+      }
+    } catch (_) {
+      // Fallback to default en-IN voice
+    }
+
+    _tts.setCompletionHandler(() {
+      _isSpeaking = false;
+      _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
+      if (_voiceActive) {
+        _startListening();
+      }
+    });
+
+    _tts.setErrorHandler((_) {
+      _isSpeaking = false;
+      _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
+    });
+  }
+
+  Future<void> _notifyJs(String method, Map<String, dynamic> payload) async {
+    final ctrl = _controller;
+    if (ctrl == null) return;
+    final jsonStr = jsonEncode(payload);
+    await ctrl.runJavaScript(
+      'window.__twiggyNativeVoice && window.__twiggyNativeVoice.$method($jsonStr);',
+    );
+  }
+
+  Future<void> _startListening() async {
+    if (!_voiceActive || _isSpeaking) return;
+    final micStatus = await Permission.microphone.request();
+    if (!micStatus.isGranted) return;
+
+    if (!_sttInitialized) {
+      _sttInitialized = await _stt.initialize(
+        onStatus: (status) {
+          if ((status == 'done' || status == 'notListening') &&
+              _voiceActive &&
+              !_isSpeaking) {
+            Future<void>.delayed(const Duration(milliseconds: 300), () {
+              if (_voiceActive && !_isSpeaking && !_stt.isListening) {
+                _startListening();
+              }
+            });
+          }
+        },
+        onError: (_) {
+          if (_voiceActive && !_isSpeaking) {
+            Future<void>.delayed(const Duration(milliseconds: 600), () {
+              if (_voiceActive && !_isSpeaking && !_stt.isListening) {
+                _startListening();
+              }
+            });
+          }
+        },
+      );
+    }
+
+    if (!_sttInitialized || _stt.isListening) return;
+
+    await _stt.listen(
+      listenOptions: SpeechListenOptions(
+        localeId: _hinglish ? 'hi_IN' : 'en_IN',
+        partialResults: true,
+        listenMode: ListenMode.dictation,
+      ),
+      onResult: (result) {
+        _notifyJs('onSpeechResult', {
+          'transcript': result.recognizedWords,
+          'isFinal': result.finalResult,
+        });
+      },
+    );
+  }
+
+  Future<void> _handleBridgeMessage(String raw) async {
+    try {
+      final data = jsonDecode(raw) as Map<String, dynamic>;
+      final action = data['action']?.toString() ?? '';
+      _hinglish = data['hinglish'] == true;
+
+      if (action == 'speak') {
+        final text = data['text']?.toString() ?? '';
+        _afterSpeakState = data['afterState']?.toString() ?? 'waiting_wake';
+        if (text.isEmpty) {
+          _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
+          return;
+        }
+        _isSpeaking = true;
+        if (_stt.isListening) {
+          await _stt.stop();
+        }
+        await _tts.setLanguage(_hinglish ? 'hi-IN' : 'en-IN');
+        await _tts.stop();
+        await _tts.speak(text);
+      } else if (action == 'startListening') {
+        _voiceActive = true;
+        await _startListening();
+      } else if (action == 'stop') {
+        _voiceActive = false;
+        _isSpeaking = false;
+        await _tts.stop();
+        await _stt.stop();
+      }
+    } catch (_) {
+      // Ignore malformed bridge messages
+    }
+  }
+
   Future<void> _initApp() async {
     await Permission.microphone.request();
+    await _initVoiceEngines();
 
     final prefs = await SharedPreferences.getInstance();
     final saved = prefs.getString(_prefKeyUrl);
@@ -94,6 +256,10 @@ class _GenieWebShellState extends State<GenieWebShell> {
     )
       ..setJavaScriptMode(JavaScriptMode.unrestricted)
       ..setBackgroundColor(kBgColor)
+      ..addJavaScriptChannel(
+        'TwiggyVoiceBridge',
+        onMessageReceived: (msg) => _handleBridgeMessage(msg.message),
+      )
       ..setNavigationDelegate(
         NavigationDelegate(
           onPageStarted: (_) {
