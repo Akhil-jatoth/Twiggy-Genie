@@ -39,7 +39,7 @@ export default function RootLayout({
             <CursorGlow />
             <div className="relative z-10 flex min-h-screen flex-col">
               <Navbar />
-              <div className="flex-1">{children}</div>
+              <div className="flex-1 pb-16 md:pb-0">{children}</div>
             </div>
           </ToastProvider>
         </MotionConfig>

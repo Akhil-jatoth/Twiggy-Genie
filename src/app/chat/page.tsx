@@ -1203,8 +1203,8 @@ export default function ChatPage() {
         </aside>
       </div>
 
-      {/* Mobile Floating Cart Bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-white/12 bg-[#0B0714]/90 px-4 py-3 backdrop-blur-xl lg:hidden">
+      {/* Mobile Floating Cart Bar (sits cleanly above mobile bottom nav) */}
+      <div className="fixed inset-x-0 bottom-14 z-30 border-t border-white/12 bg-[#0B0714]/92 px-4 py-2.5 backdrop-blur-xl md:bottom-0 lg:hidden">
         <button
           type="button"
           onClick={() => setSheetOpen(true)}
