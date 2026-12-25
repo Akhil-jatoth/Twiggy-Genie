@@ -62,6 +62,7 @@ export default function LoginPage() {
     setError(null);
     setInfo(null);
     setLoading(true);
+    let shouldSendOtp = false;
     try {
       const res = await fetch("/api/auth/check-email", {
         method: "POST",
@@ -79,13 +80,15 @@ export default function LoginPage() {
         setInfo("Welcome back! Enter your password (no OTP needed).");
         return;
       }
+      shouldSendOtp = true;
     } catch {
       setError("Network error. Please try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-    setLoading(false);
-    await sendOtpCode("otp");
+    if (shouldSendOtp) {
+      await sendOtpCode("otp");
+    }
   };
 
   const handlePasswordLogin = async (e: React.FormEvent) => {

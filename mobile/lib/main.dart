@@ -71,8 +71,10 @@ class _GenieWebShellState extends State<GenieWebShell> {
   bool _sttInitialized = false;
   bool _voiceActive = false;
   bool _isSpeaking = false;
-  String _afterSpeakState = 'waiting_wake';
+  String _afterSpeakState = 'STANDBY';
   bool _hinglish = false;
+  String _lastRecognizedWords = '';
+  bool _sentFinalForUtterance = false;
 
   String _serverUrl = kDefaultUrl;
   bool _ready = false;
@@ -94,8 +96,8 @@ class _GenieWebShellState extends State<GenieWebShell> {
 
   Future<void> _initVoiceEngines() async {
     await _tts.setLanguage('en-IN');
-    await _tts.setPitch(1.08);
-    await _tts.setSpeechRate(0.48);
+    await _tts.setPitch(1.05);
+    await _tts.setSpeechRate(0.46);
     await _tts.awaitSpeakCompletion(true);
 
     // Prefer a polite Indian/English female voice if available on the device
@@ -103,23 +105,43 @@ class _GenieWebShellState extends State<GenieWebShell> {
       final rawVoices = await _tts.getVoices;
       if (rawVoices is List) {
         Map<Object?, Object?>? chosen;
+        int bestScore = -999;
         for (final item in rawVoices) {
           if (item is Map) {
             final name = (item['name'] ?? '').toString().toLowerCase();
             final locale = (item['locale'] ?? '').toString().toLowerCase();
-            if (locale.startsWith('en-in') &&
-                (name.contains('female') ||
-                    name.contains('neerja') ||
-                    name.contains('heera') ||
-                    name.contains('iob') ||
-                    name.contains('ena') ||
-                    name.contains('local'))) {
+            if (!locale.startsWith('en-in') && !locale.startsWith('en-gb') && !locale.startsWith('en-us')) {
+              continue;
+            }
+            int score = 0;
+            if (locale.startsWith('en-in')) score += 40;
+            if (name.contains('female') ||
+                name.contains('neerja') ||
+                name.contains('heera') ||
+                name.contains('swara') ||
+                name.contains('aditi') ||
+                name.contains('ene') ||
+                name.contains('ena') ||
+                name.contains('iob')) {
+              score += 50;
+            }
+            if (name.contains('network')) score += 10;
+            if (name.contains('male') ||
+                name.contains('enc') ||
+                name.contains('end') ||
+                name.contains('ravi') ||
+                name.contains('hemant') ||
+                name.contains('prabhat') ||
+                name.contains('madhur')) {
+              score -= 100;
+            }
+            if (score > bestScore) {
+              bestScore = score;
               chosen = item;
-              break;
             }
           }
         }
-        if (chosen != null) {
+        if (chosen != null && bestScore > 0) {
           await _tts.setVoice({
             'name': chosen['name'].toString(),
             'locale': chosen['locale'].toString(),
@@ -161,14 +183,22 @@ class _GenieWebShellState extends State<GenieWebShell> {
     if (!_sttInitialized) {
       _sttInitialized = await _stt.initialize(
         onStatus: (status) {
-          if ((status == 'done' || status == 'notListening') &&
-              _voiceActive &&
-              !_isSpeaking) {
-            Future<void>.delayed(const Duration(milliseconds: 300), () {
-              if (_voiceActive && !_isSpeaking && !_stt.isListening) {
-                _startListening();
-              }
-            });
+          if (status == 'done' || status == 'notListening') {
+            if (_lastRecognizedWords.trim().isNotEmpty && !_sentFinalForUtterance) {
+              _sentFinalForUtterance = true;
+              _notifyJs('onSpeechResult', {
+                'transcript': _lastRecognizedWords.trim(),
+                'isFinal': true,
+              });
+              _lastRecognizedWords = '';
+            }
+            if (_voiceActive && !_isSpeaking) {
+              Future<void>.delayed(const Duration(milliseconds: 300), () {
+                if (_voiceActive && !_isSpeaking && !_stt.isListening) {
+                  _startListening();
+                }
+              });
+            }
           }
         },
         onError: (_) {
@@ -185,6 +215,9 @@ class _GenieWebShellState extends State<GenieWebShell> {
 
     if (!_sttInitialized || _stt.isListening) return;
 
+    _lastRecognizedWords = '';
+    _sentFinalForUtterance = false;
+
     await _stt.listen(
       listenOptions: SpeechListenOptions(
         localeId: _hinglish ? 'hi_IN' : 'en_IN',
@@ -192,6 +225,14 @@ class _GenieWebShellState extends State<GenieWebShell> {
         listenMode: ListenMode.dictation,
       ),
       onResult: (result) {
+        final words = result.recognizedWords.trim();
+        if (words.isNotEmpty) {
+          _lastRecognizedWords = words;
+        }
+        if (result.finalResult) {
+          _sentFinalForUtterance = true;
+          _lastRecognizedWords = '';
+        }
         _notifyJs('onSpeechResult', {
           'transcript': result.recognizedWords,
           'isFinal': result.finalResult,
@@ -208,7 +249,8 @@ class _GenieWebShellState extends State<GenieWebShell> {
 
       if (action == 'speak') {
         final text = data['text']?.toString() ?? '';
-        _afterSpeakState = data['afterState']?.toString() ?? 'waiting_wake';
+        _afterSpeakState = data['afterState']?.toString() ?? 'STANDBY';
+        final reqLocale = data['locale']?.toString();
         if (text.isEmpty) {
           _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
           return;
@@ -217,9 +259,19 @@ class _GenieWebShellState extends State<GenieWebShell> {
         if (_stt.isListening) {
           await _stt.stop();
         }
-        await _tts.setLanguage(_hinglish ? 'hi-IN' : 'en-IN');
+        await _tts.setLanguage(
+          reqLocale != null && reqLocale.isNotEmpty
+              ? reqLocale
+              : (_hinglish ? 'hi-IN' : 'en-IN'),
+        );
         await _tts.stop();
         await _tts.speak(text);
+      } else if (action == 'stopSpeaking') {
+        _isSpeaking = false;
+        await _tts.stop();
+        if (_voiceActive) {
+          await _startListening();
+        }
       } else if (action == 'startListening') {
         _voiceActive = true;
         await _startListening();

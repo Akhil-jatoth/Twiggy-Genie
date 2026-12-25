@@ -1,12 +1,33 @@
 "use client";
 
+import { useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
-import type { VoiceGenieState } from "@/hooks/useWakeWordGenie";
+import {
+  VOICE_STATE_LABELS,
+  isAssistantOverlayActive,
+  type AssistantState,
+} from "@/lib/voiceState";
+
+export interface HudToolStep {
+  tool: string;
+  ok: boolean;
+  summary: string;
+}
 
 interface SiriOrbOverlayProps {
-  state: VoiceGenieState;
+  state: AssistantState;
   transcript?: string;
-  onStop?: () => void;
+  lastReply?: string;
+  currentAction?: string | null;
+  toolSteps?: HudToolStep[];
+  muted?: boolean;
+  micEnabled?: boolean;
+  errorMessage?: string | null;
+  onToggleMute?: () => void;
+  onToggleMic?: () => void;
+  onStopSpeaking?: () => void;
+  onDismiss?: () => void;
+  onTextSubmit?: (text: string) => void;
 }
 
 export function SiriOrbGraphic({
@@ -107,51 +128,176 @@ export function SiriOrbGraphic({
 export function SiriOrbOverlay({
   state,
   transcript,
-  onStop,
+  lastReply,
+  currentAction,
+  toolSteps = [],
+  muted = false,
+  micEnabled = true,
+  errorMessage,
+  onToggleMute,
+  onToggleMic,
+  onStopSpeaking,
+  onDismiss,
+  onTextSubmit,
 }: SiriOrbOverlayProps) {
-  const showOverlay = state === "speaking" || state === "listening_command";
+  const [fallbackText, setFallbackText] = useState("");
+  const showOverlay = isAssistantOverlayActive(state);
+  const isAnimated =
+    state === "WAKE_WORD_DETECTED" ||
+    state === "LISTENING" ||
+    state === "PROCESSING" ||
+    state === "EXECUTING_TOOL" ||
+    state === "SPEAKING";
+
+  const handleFallbackSend = (e: React.FormEvent) => {
+    e.preventDefault();
+    const trimmed = fallbackText.trim();
+    if (!trimmed || !onTextSubmit) return;
+    setFallbackText("");
+    onTextSubmit(trimmed);
+  };
 
   return (
     <AnimatePresence>
       {showOverlay && (
         <motion.div
           key="siri-orb-overlay"
-          initial={{ opacity: 0, scale: 0.9, y: 16 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.9, y: 16 }}
-          transition={{ duration: 0.22 }}
-          className="pointer-events-none fixed inset-x-0 bottom-24 z-50 flex justify-center px-4"
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.2 }}
+          onClick={onDismiss}
+          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06030D]/82 px-4 backdrop-blur-xl"
         >
-          <div className="pointer-events-auto flex flex-col items-center gap-3 rounded-3xl border border-white/15 bg-[#0D0819]/90 px-8 py-6 text-center shadow-2xl backdrop-blur-2xl">
-            <SiriOrbGraphic active={true} size="lg" />
-            <div>
-              <p className="font-display text-sm font-bold text-[#F7F3FF]">
-                {state === "speaking"
-                  ? "Twiggy Genie is speaking…"
-                  : "Listening to your order…"}
+          <motion.div
+            initial={{ opacity: 0, scale: 0.92, y: 18 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.92, y: 18 }}
+            transition={{ duration: 0.22 }}
+            onClick={(e) => e.stopPropagation()}
+            className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-white/15 bg-[#0D0819]/92 px-6 py-7 text-center shadow-[0_0_90px_rgba(255,61,129,0.28)] backdrop-blur-2xl"
+          >
+            {/* State pill */}
+            <span className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#F7F3FF]/80">
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  state === "ERROR"
+                    ? "bg-[#FF3D81]"
+                    : state === "AWAITING_CONFIRMATION"
+                      ? "bg-[#FF6B2C]"
+                      : "animate-pulse bg-[#2EE6A6]"
+                }`}
+              />
+              {state.replace(/_/g, " ")}
+            </span>
+
+            <SiriOrbGraphic active={isAnimated} size="lg" />
+
+            <div className="w-full space-y-2">
+              <p className="font-display text-base font-bold text-[#F7F3FF]">
+                {VOICE_STATE_LABELS[state]}
               </p>
-              {transcript ? (
-                <p className="mt-1 max-w-xs text-xs text-[#2EE6A6]">
+
+              {transcript && (
+                <p className="mx-auto max-w-sm rounded-xl border border-[#2EE6A6]/25 bg-[#2EE6A6]/10 px-3 py-2 text-sm font-medium text-[#2EE6A6]">
                   “{transcript}”
                 </p>
-              ) : (
-                <p className="mt-1 text-xs text-[#F7F3FF]/60">
-                  {state === "listening_command"
-                    ? "Speak now — e.g. 'Order biryani under 300'"
-                    : "Listening automatically after greeting"}
+              )}
+
+              {errorMessage && state === "ERROR" && (
+                <p className="mx-auto max-w-sm rounded-xl border border-[#FF3D81]/35 bg-[#FF3D81]/12 px-3 py-2 text-xs text-[#FF3D81]">
+                  {errorMessage}
+                </p>
+              )}
+
+              {currentAction && (
+                <p className="mx-auto max-w-sm rounded-xl border border-[#FF6B2C]/30 bg-[#FF6B2C]/12 px-3 py-1.5 text-xs font-medium text-[#FF6B2C]">
+                  Action: {currentAction}
+                </p>
+              )}
+
+              {toolSteps.length > 0 && (
+                <div className="flex flex-wrap justify-center gap-1.5 pt-1">
+                  {toolSteps.slice(-4).map((t, i) => (
+                    <span
+                      key={`${t.tool}-${i}`}
+                      className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
+                        t.ok
+                          ? "border-[#2EE6A6]/30 bg-[#2EE6A6]/10 text-[#2EE6A6]"
+                          : "border-[#FF3D81]/35 bg-[#FF3D81]/10 text-[#FF3D81]"
+                      }`}
+                    >
+                      {t.tool}: {t.summary}
+                    </span>
+                  ))}
+                </div>
+              )}
+
+              {lastReply && (state === "SPEAKING" || state === "AWAITING_CONFIRMATION") && (
+                <p className="mx-auto max-h-28 overflow-y-auto rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-left text-xs leading-relaxed text-[#F7F3FF]/85">
+                  {lastReply}
                 </p>
               )}
             </div>
-            {onStop && (
-              <button
-                type="button"
-                onClick={onStop}
-                className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1 text-[11px] font-semibold text-[#F7F3FF]/75 hover:bg-white/12 hover:text-white"
-              >
-                Pause voice
-              </button>
+
+            {onTextSubmit && (
+              <form onSubmit={handleFallbackSend} className="flex w-full gap-2 pt-1">
+                <input
+                  type="text"
+                  value={fallbackText}
+                  onChange={(e) => setFallbackText(e.target.value)}
+                  placeholder="Or type a command…"
+                  className="focus-ring min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#F7F3FF] placeholder:text-[#F7F3FF]/40"
+                />
+                <button
+                  type="submit"
+                  disabled={!fallbackText.trim()}
+                  className="btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-45"
+                >
+                  Send
+                </button>
+              </form>
             )}
-          </div>
+
+            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+              {state === "SPEAKING" && onStopSpeaking && (
+                <button
+                  type="button"
+                  onClick={onStopSpeaking}
+                  className="focus-ring rounded-full border border-[#FF6B2C]/40 bg-[#FF6B2C]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FF6B2C] hover:bg-[#FF6B2C]/25"
+                >
+                  Stop speaking
+                </button>
+              )}
+              {onToggleMute && (
+                <button
+                  type="button"
+                  onClick={onToggleMute}
+                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
+                >
+                  {muted ? "Unmute voice" : "Mute voice"}
+                </button>
+              )}
+              {onToggleMic && (
+                <button
+                  type="button"
+                  onClick={onToggleMic}
+                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
+                >
+                  {micEnabled ? "Mic Off" : "Mic On"}
+                </button>
+              )}
+              {onDismiss && (
+                <button
+                  type="button"
+                  onClick={onDismiss}
+                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
+                >
+                  Standby
+                </button>
+              )}
+            </div>
+          </motion.div>
         </motion.div>
       )}
     </AnimatePresence>

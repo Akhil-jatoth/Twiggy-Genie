@@ -5,6 +5,7 @@ import { AmbientBackdrop } from "@/components/AmbientBackdrop";
 import { CursorGlow } from "@/components/CursorGlow";
 import { Navbar } from "@/components/Navbar";
 import { ToastProvider } from "@/components/ToastProvider";
+import { VoiceGenieProvider } from "@/components/VoiceGenieProvider";
 import "./globals.css";
 
 const bricolage = Bricolage_Grotesque({
@@ -35,12 +36,14 @@ export default function RootLayout({
       <body className="relative min-h-screen bg-[#0B0714] text-[#F7F3FF] antialiased">
         <MotionConfig reducedMotion="user">
           <ToastProvider>
-            <AmbientBackdrop />
-            <CursorGlow />
-            <div className="relative z-10 flex min-h-screen flex-col">
-              <Navbar />
-              <div className="flex-1 pb-16 md:pb-0">{children}</div>
-            </div>
+            <VoiceGenieProvider>
+              <AmbientBackdrop />
+              <CursorGlow />
+              <div className="relative z-10 flex min-h-screen flex-col">
+                <Navbar />
+                <div className="flex-1 pb-16 md:pb-0">{children}</div>
+              </div>
+            </VoiceGenieProvider>
           </ToastProvider>
         </MotionConfig>
       </body>

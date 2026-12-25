@@ -12,9 +12,11 @@ import { DishCard, type DishCardData } from "@/components/DishCard";
 import { ChatMarkdown } from "@/components/ChatMarkdown";
 import { GlassCard } from "@/components/GlassCard";
 import { PriceAlertModal } from "@/components/PriceAlertModal";
-import { SiriOrbGraphic, SiriOrbOverlay } from "@/components/SiriOrb";
+import { SiriOrbGraphic } from "@/components/SiriOrb";
 import { useToast } from "@/components/ToastProvider";
-import { useWakeWordGenie } from "@/hooks/useWakeWordGenie";
+import { useVoiceGenie } from "@/components/VoiceGenieProvider";
+import type { AppAction } from "@/lib/appActions";
+import { VOICE_STATE_LABELS } from "@/lib/voiceState";
 
 interface ToolStep {
   tool: string;
@@ -119,7 +121,6 @@ export default function ChatPage() {
     switchAction?: { dish: DishCardData; quantity: number };
   } | null>(null);
   const [activePreview, setActivePreview] = useState<PreviewData | null>(null);
-  const [hinglish, setHinglish] = useState(false);
   const [usual, setUsual] = useState<UsualOrderData | null>(null);
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
   const [recentOrders, setRecentOrders] = useState<RecentOrderSummary[]>([]);
@@ -128,34 +129,23 @@ export default function ChatPage() {
   const [voiceSupported, setVoiceSupported] = useState(false);
   const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
-  const autoGreetedRef = useRef(false);
   const endRef = useRef<HTMLDivElement>(null);
 
-  const wakeGenie = useWakeWordGenie({
-    userName: profile?.name,
+  const {
+    supported: wakeSupported,
+    state: voiceState,
+    micEnabled,
+    liveTranscript,
     hinglish,
-    onWakeGreeting: (greeting) => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          id: `wake_${Date.now()}`,
-          role: "assistant",
-          content: greeting,
-        },
-      ]);
-      pushToast({
-        tone: "ok",
-        title: "Twiggy Genie is listening…",
-        description: greeting,
-      });
-    },
-    onCommand: (cmd) => {
-      void sendMessageRef.current(cmd);
-    },
-    onError: (msg) => {
-      pushToast({ tone: "error", title: "Microphone blocked", description: msg });
-    },
-  });
+    setHinglish,
+    setMicEnabled,
+    triggerManualListen,
+    setAssistantState,
+    setHudDetails,
+    speakReply,
+    executeAppAction,
+    registerChatHandlers,
+  } = useVoiceGenie();
 
   useEffect(() => {
     const win = window as unknown as {
@@ -220,51 +210,19 @@ export default function ChatPage() {
     void loadSidebarData();
   }, [loadCart, loadUsual, loadSidebarData]);
 
-  // Step 1: On page open, greet user by name and STOP in waiting_wake mode.
-  // Step 2: Only when user says "Hey Twiggy Genie", ask "How can I help you..." and listen for order!
   useEffect(() => {
-    if (!profile || autoGreetedRef.current) return;
-    autoGreetedRef.current = true;
-
-    const welcome = profile.name
-      ? `Welcome ${profile.name}! Say "Hey Twiggy Genie" whenever you're ready.`
-      : `Welcome! Say "Hey Twiggy Genie" whenever you're ready.`;
-
-    setMessages((prev) =>
-      prev.length === 0
-        ? [
-            {
-              id: `welcome_${Date.now()}`,
-              role: "assistant",
-              content: welcome,
-            },
-          ]
-        : prev
-    );
-
-    if (wakeGenie.supported) {
-      wakeGenie.enableWakeWord();
-      wakeGenie.speakText(
-        profile.name ? `Welcome ${profile.name}!` : "Welcome!",
-        "waiting_wake"
-      );
-
-      // If browser blocks mic/TTS before first gesture, arm first tap/key anywhere on page
-      const unlockOnFirstGesture = () => {
-        if (wakeGenie.state === "off") {
-          wakeGenie.enableWakeWord();
-        }
-        window.removeEventListener("pointerdown", unlockOnFirstGesture);
-        window.removeEventListener("keydown", unlockOnFirstGesture);
-      };
-      window.addEventListener("pointerdown", unlockOnFirstGesture, { once: true });
-      window.addEventListener("keydown", unlockOnFirstGesture, { once: true });
-      return () => {
-        window.removeEventListener("pointerdown", unlockOnFirstGesture);
-        window.removeEventListener("keydown", unlockOnFirstGesture);
-      };
-    }
-  }, [profile, wakeGenie]);
+    registerChatHandlers({
+      sendCommand: async (text) => {
+        await sendMessageRef.current(text);
+      },
+      setCartOpen: setSheetOpen,
+      clearChat: () => {
+        setMessages([]);
+        setActivePreview(null);
+      },
+    });
+    return () => registerChatHandlers(null);
+  }, [registerChatHandlers]);
 
   const toggleVoice = () => {
     if (listening) {
@@ -390,6 +348,10 @@ export default function ChatPage() {
                 m.id === assistantId ? { ...m, content: m.content + delta } : m
               )
             );
+          } else if (event.type === "ui_action") {
+            executeAppAction(event.data as unknown as AppAction);
+          } else if (event.type === "tool_start") {
+            setAssistantState("EXECUTING_TOOL");
           } else if (event.type === "tool_end") {
             const step: ToolStep = {
               tool: String(event.data.tool || "tool"),
@@ -418,11 +380,12 @@ export default function ChatPage() {
               );
             }
             setMessages((prev) =>
-              prev.map((m) =>
-                m.id === assistantId
-                  ? { ...m, toolSteps: [...(m.toolSteps || []), step] }
-                  : m
-              )
+              prev.map((m) => {
+                if (m.id !== assistantId) return m;
+                const nextSteps = [...(m.toolSteps || []), step];
+                setHudDetails({ toolSteps: nextSteps });
+                return { ...m, toolSteps: nextSteps };
+              })
             );
           } else if (event.type === "done") {
             const d = event.data;
@@ -436,7 +399,9 @@ export default function ChatPage() {
             }
             const replyText = String(d.reply || "");
             if (replyText) {
-              wakeGenie.speakReply(replyText);
+              void speakReply(replyText, Boolean(preview));
+            } else {
+              setAssistantState("STANDBY");
             }
             setMessages((prev) =>
               prev.map((m) =>
@@ -581,6 +546,7 @@ export default function ChatPage() {
     }
   };
 
+
   const handleClearCart = async () => {
     setCartBusy(true);
     try {
@@ -597,6 +563,7 @@ export default function ChatPage() {
       setCartBusy(false);
     }
   };
+
 
   const handlePreviewCart = async () => {
     setNotice(null);
@@ -632,6 +599,7 @@ export default function ChatPage() {
       setCartBusy(false);
     }
   };
+
 
   const handleDirectConfirm = async (preview: PreviewData) => {
     setNotice(null);
@@ -706,6 +674,7 @@ export default function ChatPage() {
       setCartBusy(false);
     }
   };
+
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-24 pt-6 sm:px-6 lg:pb-8">
@@ -854,27 +823,29 @@ export default function ChatPage() {
                   New chat
                 </button>
               )}
-              {wakeGenie.supported && (
+              {wakeSupported && (
                 <button
                   type="button"
-                  onClick={wakeGenie.toggleWakeWord}
-                  aria-pressed={wakeGenie.state !== "off"}
+                  onClick={() =>
+                    micEnabled ? triggerManualListen() : setMicEnabled(true)
+                  }
+                  aria-pressed={micEnabled}
                   title="Hands-free voice mode: say 'Hey Twiggy Genie'"
                   className={`focus-ring inline-flex items-center gap-2 rounded-full border px-3 py-1 text-xs font-semibold transition ${
-                    wakeGenie.state === "listening_command"
+                    voiceState === "LISTENING"
                       ? "animate-pulse border-[#2EE6A6] bg-[#2EE6A6]/20 text-[#2EE6A6]"
-                      : wakeGenie.state !== "off"
+                      : micEnabled
                         ? "border-[#FF6B2C]/60 bg-[#FF6B2C]/20 text-[#FF6B2C]"
                         : "border-white/15 bg-white/5 text-[#F7F3FF]/75 hover:text-white"
                   }`}
                 >
-                  <SiriOrbGraphic active={wakeGenie.state !== "off"} size="sm" />
+                  <SiriOrbGraphic active={micEnabled} size="sm" />
                   <span>
-                    {wakeGenie.state === "off"
-                      ? "Hey Genie"
-                      : wakeGenie.state === "listening_command"
-                        ? "Listening order…"
-                        : wakeGenie.state === "speaking"
+                    {!micEnabled
+                      ? "Enable Voice"
+                      : voiceState === "LISTENING"
+                        ? "Listening…"
+                        : voiceState === "SPEAKING"
                           ? "Speaking…"
                           : 'Say "Hey Twiggy Genie"'}
                   </span>
@@ -882,7 +853,7 @@ export default function ChatPage() {
               )}
               <button
                 type="button"
-                onClick={() => setHinglish((v) => !v)}
+                onClick={() => setHinglish(!hinglish)}
                 aria-pressed={hinglish}
                 className={`focus-ring rounded-full border px-3 py-1 text-xs font-semibold transition ${
                   hinglish
@@ -900,18 +871,12 @@ export default function ChatPage() {
             </div>
           </div>
 
-          {wakeGenie.state !== "off" && (
+          {micEnabled && (
             <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#FF6B2C]/35 bg-[#FF6B2C]/10 px-3.5 py-2 text-xs text-[#F7F3FF]">
-              <span>
-                {wakeGenie.state === "listening_command"
-                  ? "Speak your order now (e.g. 'Order biryani under 300')…"
-                  : wakeGenie.state === "speaking"
-                    ? "Twiggy Genie is speaking…"
-                    : 'Say "Hey Twiggy Genie" to start hands-free ordering'}
-              </span>
-              {wakeGenie.liveTranscript && (
+              <span>{VOICE_STATE_LABELS[voiceState]}</span>
+              {liveTranscript && (
                 <span className="truncate font-mono text-[11px] text-[#2EE6A6]">
-                  “{wakeGenie.liveTranscript}”
+                  “{liveTranscript}”
                 </span>
               )}
             </div>
@@ -1236,11 +1201,6 @@ export default function ChatPage() {
         onSave={handleSaveAlert}
       />
 
-      <SiriOrbOverlay
-        state={wakeGenie.state}
-        transcript={wakeGenie.liveTranscript}
-        onStop={wakeGenie.toggleWakeWord}
-      />
     </main>
   );
 }

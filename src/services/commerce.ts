@@ -273,8 +273,17 @@ function dishMatchesFilters(
     return false;
   }
   if (filters.query && filters.query.trim().length > 0) {
+    const dishName = dish.name.toLowerCase();
     const q = filters.query.trim().toLowerCase();
-    if (!dish.name.toLowerCase().includes(q)) return false;
+    if (!dishName.includes(q)) {
+      const stopWords = new Set(["the", "a", "an", "me", "all", "show", "some", "with", "for", "of"]);
+      const rawTokens = q.split(/\s+/).filter(Boolean);
+      const tokens = rawTokens.filter((t) => !stopWords.has(t));
+      const effectiveTokens = tokens.length > 0 ? tokens : rawTokens;
+      if (!effectiveTokens.every((t) => dishName.includes(t))) {
+        return false;
+      }
+    }
   }
   if (filters.maxEta !== undefined && filters.distanceKm !== undefined) {
     if (calculateEtaMinutes(dish.prep_minutes, filters.distanceKm) > filters.maxEta) {
@@ -396,7 +405,7 @@ export async function searchRestaurants(
         sortedMatching.length > 0
           ? Math.min(...sortedMatching.map((d) => d.price))
           : null,
-      sampleDishes: sortedMatching.slice(0, 4).map((d) => ({
+      sampleDishes: sortedMatching.slice(0, 8).map((d) => ({
         id: d.id,
         name: d.name,
         veg_type: d.veg_type,

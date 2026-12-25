@@ -64,12 +64,13 @@ describe("Phase 1: Database, Seeding, Email OTP Auth, Profile & Eval Token", () 
     expect(d0001?.name).toBe("Mysore Masala Dosa");
     expect(d0001?.veg_type).toBe("veg");
 
-    // Verify all 11 required collection helpers exist
+    // Verify all 12 collection helpers exist
     expect(Object.keys(c).sort()).toEqual([
       "cart_items",
       "carts",
       "confirmations",
       "dishes",
+      "favorite_alerts",
       "order_events",
       "orders",
       "otps",

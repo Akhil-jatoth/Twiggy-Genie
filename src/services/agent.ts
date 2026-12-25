@@ -5,6 +5,11 @@ import { getDb } from "@/db/client";
 import { getCollections } from "@/db/collections";
 import type { ProfileDoc } from "@/db/types";
 import { ALLERGENS, CITIES, HIGH_VALUE_THRESHOLD_INR } from "@/lib/constants";
+import {
+  appActionSchema,
+  describeAppAction,
+  type AppAction,
+} from "@/lib/appActions";
 import { AppError } from "@/lib/errors";
 import { wrapUntrustedText } from "@/lib/untrusted";
 import { connectTwiggyMcpClient, type TwiggyMcpClient } from "@/mcp/client";
@@ -43,7 +48,7 @@ export interface GenieToolStep {
 }
 
 export interface GenieStreamEvent {
-  type: "tool_start" | "tool_end" | "text_delta" | "done" | "error";
+  type: "tool_start" | "tool_end" | "ui_action" | "text_delta" | "done" | "error";
   data: unknown;
 }
 
@@ -69,6 +74,7 @@ export interface GenieRunResult {
   toolSteps: GenieToolStep[];
   toolCallCount: number;
   dishCards: GenieDishCard[];
+  uiActions: AppAction[];
   cart: CartView | null;
   preview: OrderPreviewResult | null;
   order: OrderView | null;
@@ -142,6 +148,8 @@ function buildSystemPrompt(
     "10. Answer naturally and directly according to the user's actual question, like ChatGPT — NEVER paste a repetitive 'Safety & Filters Checked' boilerplate on every reply. Only mention diet/allergens/budget when presenting search results, explaining a blocked item, or showing an order preview.",
     "11. When presenting dish options or order previews, format them cleanly with Markdown (bold dish names & ₹ prices, a Markdown table when comparing 2+ dishes, and brief numbered next steps).",
     "12. If the user asks for a diet plan, gym/fitness meal plan, or calorie goal: (a) provide a structured, practical meal-by-meal diet plan (Breakfast, Lunch, Snack, Dinner) strictly respecting their diet and blocked allergens, (b) honestly note that menu items do not list exact calorie counts (never invent calories), and (c) call search_restaurants (e.g. cuisine: 'Healthy') to show real safe dishes they can order right now.",
+    "13. When the user asks to show or find specific dishes (e.g., 'show me the chicken biryani', 'show all paneer dishes'), call search_restaurants with query set to the dish name and limit: 20, then list every matching dish with its Dish Name, Restaurant Name, Price (₹), Rating, and ETA (min). If their profile diet blocks the requested dish (e.g. a veg user asking for chicken biryani), clearly explain that their diet guardrail blocks non-veg items, let them know they can update their diet in Profile if desired, and offer safe alternatives.",
+    "14. SCREEN & APP CONTROL: You can control the application UI using the ui_action tool. When the user asks to open or go to home, orders, order tracking, alerts/favorites, profile/settings, open/close cart, start a new chat, switch language (english/hinglish/hindi/telugu), or says 'stop' / 'go to sleep', ALWAYS call ui_action with the matching typed action (and after place_order succeeds, you may call ui_action navigate to 'tracking' with the orderId).",
   ].join("\n");
 }
 
@@ -290,6 +298,7 @@ export async function runGenieAgent(input: GenieRunInput): Promise<GenieRunResul
     }));
 
   const toolSteps: GenieToolStep[] = [];
+  const uiActions: AppAction[] = [];
   const dishCardMap = new Map<string, GenieDishCard>();
   let latestCart: CartView | null = null;
   let latestPreview: OrderPreviewResult | null = null;
@@ -549,6 +558,26 @@ export async function runGenieAgent(input: GenieRunInput): Promise<GenieRunResul
       }),
       execute: async (args) => invokeTool("cancel_order", args),
     }),
+    ui_action: tool({
+      description:
+        "Control the application screen or assistant state (navigate to home/chat/orders/tracking/favorites/profile/settings, open_cart, close_cart, set_language, new_chat, stop_assistant). Never bypass MCP commerce tools with this.",
+      inputSchema: appActionSchema,
+      execute: async (rawAction) => {
+        const action = appActionSchema.parse(rawAction);
+        const summary = describeAppAction(action);
+        uiActions.push(action);
+        const step: GenieToolStep = {
+          tool: "ui_action",
+          args: action as unknown as Record<string, unknown>,
+          ok: true,
+          summary,
+        };
+        toolSteps.push(step);
+        input.onEvent?.({ type: "ui_action", data: action });
+        input.onEvent?.({ type: "tool_end", data: step });
+        return { ok: true, executed: summary, action };
+      },
+    }),
   };
 
   const modelMessages: ModelMessage[] = input.messages.map((m) => ({
@@ -587,6 +616,7 @@ export async function runGenieAgent(input: GenieRunInput): Promise<GenieRunResul
         toolSteps,
         toolCallCount: toolSteps.length,
         dishCards: [...dishCardMap.values()].slice(0, 8),
+        uiActions,
         cart: latestCart,
         preview: latestPreview,
         order: latestOrder,
@@ -616,6 +646,7 @@ export async function runGenieAgent(input: GenieRunInput): Promise<GenieRunResul
         toolSteps,
         toolCallCount: toolSteps.length,
         dishCards: [...dishCardMap.values()].slice(0, 8),
+        uiActions,
         cart: latestCart,
         preview: latestPreview,
         order: latestOrder,
