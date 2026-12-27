@@ -1,4 +1,8 @@
-# Twiggy Genie
+<p align="center">
+  <img src="public/logos/play-store-icon-512.png" alt="Twiggy Genie Logo" width="110" />
+</p>
+
+<h1 align="center">Twiggy Genie</h1>
 
 A full-stack, MCP-powered AI food ordering assistant with strict server-enforced safety guardrails (diet, allergens, budget, closed-restaurant blocking, prompt-injection protection, atomic single-use order confirmations, and 2-step approval for orders above ₹2,000).
 
