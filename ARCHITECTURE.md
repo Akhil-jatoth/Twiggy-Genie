@@ -20,6 +20,36 @@ Order lifecycle states (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DEL
 
 ---
 
+## Data Model (11 MongoDB Collections)
+
+| Collection | Key Fields & Purpose |
+| --- | --- |
+| `users` | `_id`, `email`, `isEval`, `passwordHash`, `createdAt`, `updatedAt` |
+| `profiles` | `userId`, `name`, `address`, `city`, `location {lat, lng}`, `diet`, `allergens[]`, `defaultBudget`, `genieKey`, `secretPassphrase` |
+| `otps` | `email`, `otpHash` (HMAC), `expiresAt` (5m), `attempts` (max 5), `sentAt`, `consumedAt` |
+| `tokens` | `userId`, `tokenHash`, `type` (`session` / `mcp` / `eval`), `expiresAt`, `revokedAt` |
+| `restaurants` | `id` (`R001`–`R120`), `name`, `city`, `cuisine`, `description`, `lat`, `lng`, `rating`, `open_hours`, `is_open`, `price_band` |
+| `dishes` | `id` (`D0001`–`D3000`), `restaurant_id`, `name`, `veg_type`, `jain_friendly`, `spice_level`, `allergens[]`, `price`, `prep_minutes`, `rating` |
+| `carts` | `_id`, `userId`, `restaurantId`, `updatedAt` |
+| `cart_items` | `cartId`, `userId`, `dishId`, `quantity`, `unitPrice` |
+| `confirmations` | `_id`, `userId`, `cartId`, `cartHash`, `totalAmount`, `status` (`PENDING` / `AWAITING_SECOND_CONFIRM` / `CONFIRMED` / `USED` / `CANCELLED`), `expiresAt` |
+| `orders` | `_id`, `userId`, `restaurantId`, `confirmationId` (unique), `items[]`, `totalAmount`, `deliveryAddress`, `deliveryCity`, `etaMinutes`, `placedAt`, `cancelledAt` |
+| `order_events` | `orderId`, `userId`, `status`, `message`, `createdAt` |
+
+Plus `price_alerts` for favorite dish price-drop email notifications.
+
+---
+
+## Key Architectural Trade-Offs
+
+- **MongoDB Atlas + Official Driver vs. Postgres/ORM:** Chosen for flexible document snapshots (order line items, untrusted restaurant metadata) and zero-migration serverless cold starts, while keeping strict TypeScript/Zod validation at the service boundary.
+- **Stateless `/mcp` Streamable HTTP vs. Stateful SSE MCP:** Stateless `POST /mcp` scales cleanly across Vercel serverless lambdas without sticky sessions (`GET /mcp` returns `405`).
+- **Timestamp-Derived Order States vs. Background Workers:** Computing `PLACED → DELIVERED` deterministically from `placedAt` + `etaMinutes` eliminates cron/queue infrastructure on serverless.
+- **Single-Restaurant Carts vs. Multi-Restaurant Carts:** Each cart locks to one restaurant (requiring `replaceCart: true` to switch) so ETA and delivery routing remain accurate.
+- **Browser Web Speech + Android Native Bridge vs. Cloud Wake-Word Audio Streaming:** Runs wake-word & STT locally on-device with zero raw audio storage or extra per-minute STT cost, with a clear UI indicator when backgrounded.
+
+---
+
 ## Why the Confirmation ID Is Enforced in Code (Not Only in Prompts)
 
 Prompt instructions alone cannot prevent accidental or adversarial order placement — a model can hallucinate an ID, obey a prompt injection inside restaurant text, retry twice on a slow network, or mutate a cart after summarizing it.

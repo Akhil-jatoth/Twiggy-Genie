@@ -13,6 +13,49 @@ A full-stack, MCP-powered AI food ordering assistant with strict server-enforced
 
 ---
 
+## Live Deployment
+
+- **Web App:** https://twiggy-genie-rose-seven.vercel.app
+- **Stateless MCP Endpoint:** `https://twiggy-genie-rose-seven.vercel.app/mcp`
+- **GitHub Repository:** https://github.com/Akhil-jatoth/Twiggy-Genie
+
+---
+
+## Test Logins & Instant Eval Access
+
+1. **Email OTP + Password Sign-In (`/login`):**
+   - Enter any email address on `/login`. New users verify once with a 6-digit email OTP (sent via Brevo SMTP / Nodemailer) and set a password; returning users sign in directly with their password (with Forgot Password & New OTP fallback).
+2. **Instant Programmatic Test Token (No OTP):**
+   ```bash
+   curl -X POST https://twiggy-genie-rose-seven.vercel.app/api/eval/token \
+     -H "Content-Type: application/json" \
+     -d '{"diet":"veg","allergens":["peanut"],"city":"Bengaluru","budget":350}'
+   ```
+
+---
+
+## Feature Status
+
+| Phase / Area | Status | Highlights |
+| --- | --- | --- |
+| Phase 1: Auth, Profile & DB | ✅ Done | 11 MongoDB collections seeded from `/data`, 6-digit hashed email OTP, password login, `httpOnly` session cookies, `/api/eval/token`, Private Genie Vault (`genieKey` + `secretPassphrase`) |
+| Phase 2: Commerce API | ✅ Done | Distance-based ETA, cuisine/veg/price/rating/ETA search, closed-restaurant blocking, timestamp-derived order states |
+| Phase 3: Stateless MCP Server (`/mcp`) | ✅ Done | All 8 required tools (`search_restaurants`, `get_menu`, `add_to_cart`, `view_cart`, `preview_order`, `place_order`, `track_order`, `cancel_order`), single-use 10-min confirmation IDs, atomic race-safe `place_order` |
+| Phase 4: Hard-Coded Safety | ✅ Done | Diet, 7 allergens, budget, and >₹2,000 2nd-confirmation enforced at `add_to_cart`, `preview_order`, and `place_order`; untrusted restaurant data sanitized |
+| Phase 5: Genie AI Agent | ✅ Done | Uses `/mcp` via official MCP Client + Groq (`Vercel AI SDK`), server-side turn confirmation gate, `remove_from_cart`, `update_profile`, `ui_action` |
+| Phase 6: UI & Mobile Navigation | ✅ Done | Dark glassmorphism (`#0B0714`), mobile bottom bar with live **Cart** badge + drag-down cart sheet, **AI On/Off** toggle, custom SVG logos |
+| Phase 7: Evals & Submission | ✅ Done | 40-intent deterministic MCP eval (`40/40`), unit/integration tests, Vercel production deployment, README + ARCHITECTURE docs |
+| Phase 8: Bonus & Voice AI | ✅ Done | 10-state Siri/JARVIS voice assistant (`"Hey Twiggy Genie"` wake word, mid-speech barge-in, continuous conversation mode), live Google Maps tracking, SSE order stream, Price Drop Alerts, Flutter Android APK (`mobile/`) |
+
+---
+
+## AI Usage Log
+
+- **Development & Architecture (Antigravity / Gemini):** Used for scaffolding Next.js App Router endpoints, MongoDB schemas/indexes, MCP Streamable HTTP server/client integration, safety test suites, Flutter Android WebView + native TTS/STT bridge, and SVG logo assets. All commerce/safety invariants and live Vercel/MCP endpoints were verified via automated tests and smoke checks.
+- **Runtime Inference (Groq via Vercel AI SDK):** Powers `/api/chat` tool selection, natural-language follow-ups, Hinglish responses, and structured `ui_action` screen navigation, while all prices, ETAs, diet/allergen checks, and order confirmations remain strictly grounded in server-side MCP tools.
+
+---
+
 ## Setup
 
 1. **Install dependencies**
