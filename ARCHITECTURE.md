@@ -4,16 +4,15 @@
 
 All commerce and safety rules live in **one shared service layer** (`src/services/`) backed by MongoDB (11 collections: `users`, `profiles`, `otps`, `tokens`, `restaurants`, `dishes`, `carts`, `cart_items`, `confirmations`, `orders`, `order_events`). Both the REST API routes and the stateless MCP server (`/mcp`) call the exact same service functions.
 
-```text
-Browser UI (/chat, /login, /profile, /orders)
-   │
-   ├── REST API (/api/restaurants, /api/cart, /api/orders, /api/profile, /api/auth/*)
-   │      └── src/services/{auth,profile,commerce,orderCheckout,safety}.ts
-   │
-   └── Chat API (/api/chat) ── Groq (Vercel AI SDK)
-          └── Official MCP Client (StreamableHTTPClientTransport + Bearer token)
-                 └── Stateless MCP Server (/mcp)
-                        └── src/services/{commerce,orderCheckout,safety}.ts
+```mermaid
+flowchart TD
+    UI["Browser UI / Flutter Android APK (/chat, /login, /profile, /favorites, /orders)"] --> RestAPI["REST API (/api/restaurants, /api/cart, /api/orders, /api/profile, /api/auth/*)"]
+    UI --> ChatAPI["Chat API (/api/chat) + Groq (Vercel AI SDK)"]
+    ChatAPI --> MCPClient["Official MCP Client (StreamableHTTPClientTransport + Bearer token)"]
+    MCPClient --> MCPServer["Stateless MCP Server (/mcp)"]
+    RestAPI --> Services["Shared Service Layer (src/services/{auth,profile,commerce,orderCheckout,safety}.ts)"]
+    MCPServer --> Services
+    Services --> Mongo["MongoDB Atlas (11 Collections + Price Alerts)"]
 ```
 
 Order lifecycle states (`PLACED` → `ACCEPTED` → `PREPARING` → `OUT_FOR_DELIVERY` → `DELIVERED`) are derived purely from `(placedAt, etaMinutes, cancelledAt, now)` in `src/lib/orderState.ts` so there are zero background workers or timers on serverless deployments.

@@ -21,6 +21,33 @@ A full-stack, MCP-powered AI food ordering assistant with strict server-enforced
 
 ---
 
+## Architecture
+
+```mermaid
+flowchart TD
+    User["User (Web Browser / Flutter Android APK)"] --> Voice["Siri/JARVIS Voice Layer (Wake Word, STT, TTS, Barge-In)"]
+    User --> UI["Next.js 15 App Router UI (/chat, /login, /profile, /favorites, /orders)"]
+    Voice --> UI
+
+    UI --> RestAPI["REST API (/api/auth, /api/profile, /api/restaurants, /api/cart, /api/orders, /api/favorites)"]
+    UI --> ChatAPI["Agent Chat API (/api/chat)"]
+
+    ChatAPI --> Groq["Groq LLM (Vercel AI SDK)"]
+    Groq --> Policy["Server-Side Turn & Safety Gate (agentPolicy.ts)"]
+    Policy --> MCPClient["Official MCP Client (Streamable HTTP + Bearer Token)"]
+    MCPClient --> MCPServer["Stateless MCP Server (/mcp - 8 Typed Tools)"]
+
+    RestAPI --> Services["Shared Service Layer (auth, profile, commerce, orderCheckout, safety)"]
+    MCPServer --> Services
+
+    Services --> Mongo["MongoDB Atlas (11 Collections + Price Alerts)"]
+    Services --> SMTP["Brevo SMTP / Nodemailer (OTP & Price Drop Emails)"]
+```
+
+See [ARCHITECTURE.md](ARCHITECTURE.md) for the full 11-collection data model, confirmation-ID code enforcement, and architectural trade-offs.
+
+---
+
 ## Test Logins & Instant Eval Access
 
 1. **Email OTP + Password Sign-In (`/login`):**
