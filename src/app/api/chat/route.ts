@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
         confirmationId: body.confirmationId,
         hinglish: body.hinglish,
         stream: false,
-        mcpBaseUrl: process.env.APP_BASE_URL || origin,
+        mcpBaseUrl: origin || process.env.APP_BASE_URL,
       });
       return NextResponse.json(result);
     }
@@ -64,7 +64,7 @@ export async function POST(req: NextRequest) {
             confirmationId: body.confirmationId,
             hinglish: body.hinglish,
             stream: true,
-            mcpBaseUrl: process.env.APP_BASE_URL || origin,
+            mcpBaseUrl: origin || process.env.APP_BASE_URL,
             onEvent: emit,
           });
         } catch (err) {
