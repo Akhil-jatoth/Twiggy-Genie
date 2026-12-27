@@ -16,7 +16,6 @@ import { SiriOrbGraphic } from "@/components/SiriOrb";
 import { useToast } from "@/components/ToastProvider";
 import { useVoiceGenie } from "@/components/VoiceGenieProvider";
 import type { AppAction } from "@/lib/appActions";
-import { VOICE_STATE_LABELS } from "@/lib/voiceState";
 
 interface ToolStep {
   tool: string;
@@ -48,17 +47,6 @@ interface UsualOrderData {
   restaurantName: string;
   totalAmount: number;
   signatureLabel: string;
-}
-
-interface SpeechRecognitionInstance {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
 }
 
 interface ChatItem {
@@ -125,38 +113,26 @@ export default function ChatPage() {
   const [profile, setProfile] = useState<ProfileSummary | null>(null);
   const [recentOrders, setRecentOrders] = useState<RecentOrderSummary[]>([]);
   const [alertDish, setAlertDish] = useState<DishCardData | null>(null);
-  const [listening, setListening] = useState(false);
-  const [voiceSupported, setVoiceSupported] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionInstance | null>(null);
   const sendMessageRef = useRef<(text: string) => Promise<void>>(async () => {});
+  const chatAbortRef = useRef<AbortController | null>(null);
+  const chatRequestIdRef = useRef(0);
   const endRef = useRef<HTMLDivElement>(null);
 
   const {
     supported: wakeSupported,
     state: voiceState,
     micEnabled,
-    liveTranscript,
     hinglish,
     setHinglish,
     setMicEnabled,
     triggerManualListen,
+    dismissToStandby,
     setAssistantState,
     setHudDetails,
     speakReply,
     executeAppAction,
     registerChatHandlers,
   } = useVoiceGenie();
-
-  useEffect(() => {
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionInstance;
-      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-    };
-    setVoiceSupported(Boolean(win.SpeechRecognition || win.webkitSpeechRecognition));
-    return () => {
-      recognitionRef.current?.stop();
-    };
-  }, []);
 
   const loadUsual = useCallback(async () => {
     try {
@@ -211,12 +187,60 @@ export default function ChatPage() {
   }, [loadCart, loadUsual, loadSidebarData]);
 
   useEffect(() => {
+    if (typeof window === "undefined") return;
+    if (cart) {
+      window.dispatchEvent(
+        new CustomEvent("tg-cart-updated", {
+          detail: { itemCount: cart.itemCount, subtotal: cart.subtotal },
+        })
+      );
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("cart") === "1") {
+      setSheetOpen(true);
+      window.history.replaceState(null, "", "/chat");
+    }
+    const onOpenCart = () => setSheetOpen(true);
+    window.addEventListener("tg-open-cart", onOpenCart);
+    const w = window as unknown as { __twiggyHandleBack?: () => boolean };
+    w.__twiggyHandleBack = () => {
+      if (sheetOpen) {
+        setSheetOpen(false);
+        return true;
+      }
+      if (activePreview) {
+        setActivePreview(null);
+        return true;
+      }
+      return false;
+    };
+    return () => {
+      window.removeEventListener("tg-open-cart", onOpenCart);
+      delete w.__twiggyHandleBack;
+    };
+  }, [sheetOpen, activePreview]);
+
+  useEffect(() => {
     registerChatHandlers({
       sendCommand: async (text) => {
         await sendMessageRef.current(text);
       },
+      abortCurrent: () => {
+        chatRequestIdRef.current += 1;
+        chatAbortRef.current?.abort();
+        chatAbortRef.current = null;
+        setSending(false);
+      },
       setCartOpen: setSheetOpen,
       clearChat: () => {
+        chatRequestIdRef.current += 1;
+        chatAbortRef.current?.abort();
+        chatAbortRef.current = null;
+        setSending(false);
         setMessages([]);
         setActivePreview(null);
       },
@@ -225,32 +249,11 @@ export default function ChatPage() {
   }, [registerChatHandlers]);
 
   const toggleVoice = () => {
-    if (listening) {
-      recognitionRef.current?.stop();
-      setListening(false);
+    if (voiceState === "LISTENING" || voiceState === "WAKE_WORD_DETECTED") {
+      dismissToStandby();
       return;
     }
-    const win = window as unknown as {
-      SpeechRecognition?: new () => SpeechRecognitionInstance;
-      webkitSpeechRecognition?: new () => SpeechRecognitionInstance;
-    };
-    const Ctor = win.SpeechRecognition || win.webkitSpeechRecognition;
-    if (!Ctor) return;
-    const rec = new Ctor();
-    rec.lang = hinglish ? "hi-IN" : "en-IN";
-    rec.interimResults = true;
-    rec.maxAlternatives = 1;
-    rec.onresult = (ev) => {
-      const last = ev.results[ev.results.length - 1];
-      if (last?.[0]?.transcript) {
-        setInput(last[0].transcript);
-      }
-    };
-    rec.onerror = () => setListening(false);
-    rec.onend = () => setListening(false);
-    recognitionRef.current = rec;
-    setListening(true);
-    rec.start();
+    triggerManualListen();
   };
 
   useEffect(() => {
@@ -262,11 +265,19 @@ export default function ChatPage() {
     opts?: { explicitAction?: "confirm_order" | "confirm_high_value"; confirmationId?: string }
   ) => {
     const clean = text.trim();
-    if (!clean || sending) return;
+    if (!clean) return;
+
+    // Abort any obsolete in-flight AI generation before starting the new turn
+    const reqId = ++chatRequestIdRef.current;
+    chatAbortRef.current?.abort();
+    const controller = new AbortController();
+    chatAbortRef.current = controller;
 
     setNotice(null);
     setInput("");
     setSending(true);
+    setHudDetails({ errorMessage: null });
+    setAssistantState("PROCESSING");
 
     const userMsg: ChatItem = {
       id: `u_${Date.now()}`,
@@ -298,6 +309,7 @@ export default function ChatPage() {
         method: "POST",
         headers: { "content-type": "application/json" },
         credentials: "include",
+        signal: controller.signal,
         body: JSON.stringify({
           messages: historyForApi,
           stream: true,
@@ -306,6 +318,7 @@ export default function ChatPage() {
           confirmationId: opts?.confirmationId,
         }),
       });
+      if (reqId !== chatRequestIdRef.current) return;
 
       if (res.status === 401) {
         router.push("/login");
@@ -315,6 +328,8 @@ export default function ChatPage() {
       if (!res.ok || !res.body) {
         const errJson = await res.json().catch(() => null);
         const msg = errJson?.error?.message || "Failed to contact Genie.";
+        setAssistantState("ERROR");
+        setHudDetails({ errorMessage: msg });
         setMessages((prev) =>
           prev.map((m) => (m.id === assistantId ? { ...m, error: msg } : m))
         );
@@ -327,12 +342,13 @@ export default function ChatPage() {
 
       while (true) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || reqId !== chatRequestIdRef.current) break;
         buffer += decoder.decode(value, { stream: true });
         const lines = buffer.split("\n");
         buffer = lines.pop() || "";
 
         for (const line of lines) {
+          if (reqId !== chatRequestIdRef.current) break;
           if (!line.trim()) continue;
           let event: { type: string; data: Record<string, unknown> };
           try {
@@ -364,11 +380,17 @@ export default function ChatPage() {
             if (event.data.cart) {
               setCart(event.data.cart as CartData);
             }
-            if (step.tool === "add_to_cart" && step.ok) {
+            if ((step.tool === "add_to_cart" || step.tool === "remove_from_cart") && step.ok) {
               setActivePreview(null);
               setMessages((prev) =>
                 prev.map((m) => (m.preview ? { ...m, preview: null } : m))
               );
+            }
+            if (step.tool === "update_profile" && step.ok) {
+              void loadSidebarData();
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new Event("tg-profile-updated"));
+              }
             }
             if (event.data.preview) {
               const p = event.data.preview as PreviewData;
@@ -417,26 +439,37 @@ export default function ChatPage() {
               )
             );
           } else if (event.type === "error") {
+            const msg = String(event.data.message || "Error");
+            setAssistantState("ERROR");
+            setHudDetails({ errorMessage: msg });
             setMessages((prev) =>
               prev.map((m) =>
                 m.id === assistantId
-                  ? { ...m, error: String(event.data.message || "Error") }
+                  ? { ...m, error: msg }
                   : m
               )
             );
           }
         }
       }
-    } catch {
+    } catch (err) {
+      if ((err as { name?: string })?.name === "AbortError" || reqId !== chatRequestIdRef.current) {
+        return;
+      }
+      const msg = "Connection lost. Please try again.";
+      setAssistantState("ERROR");
+      setHudDetails({ errorMessage: msg });
       setMessages((prev) =>
         prev.map((m) =>
           m.id === assistantId
-            ? { ...m, error: "Connection lost. Please try again." }
+            ? { ...m, error: msg }
             : m
         )
       );
     } finally {
-      setSending(false);
+      if (reqId === chatRequestIdRef.current) {
+        setSending(false);
+      }
     }
   };
 
@@ -842,13 +875,40 @@ export default function ChatPage() {
                   <SiriOrbGraphic active={micEnabled} size="sm" />
                   <span>
                     {!micEnabled
-                      ? "Enable Voice"
+                      ? "AI Voice Off"
                       : voiceState === "LISTENING"
                         ? "Listening…"
                         : voiceState === "SPEAKING"
                           ? "Speaking…"
                           : 'Say "Hey Twiggy Genie"'}
                   </span>
+                </button>
+              )}
+              {wakeSupported && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (micEnabled) {
+                      dismissToStandby();
+                      setMicEnabled(false);
+                    } else {
+                      setMicEnabled(true);
+                    }
+                  }}
+                  aria-pressed={micEnabled}
+                  title={micEnabled ? "Turn off voice AI" : "Turn on voice AI"}
+                  className={`focus-ring inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold transition ${
+                    micEnabled
+                      ? "border-[#2EE6A6]/45 bg-[#2EE6A6]/15 text-[#2EE6A6] hover:bg-[#FF3D81]/15 hover:border-[#FF3D81]/45 hover:text-[#FF3D81]"
+                      : "border-[#FF3D81]/45 bg-[#FF3D81]/15 text-[#FF3D81] hover:border-[#2EE6A6]/45 hover:bg-[#2EE6A6]/15 hover:text-[#2EE6A6]"
+                  }`}
+                >
+                  <span
+                    className={`h-2 w-2 rounded-full ${
+                      micEnabled ? "bg-[#2EE6A6]" : "bg-[#FF3D81]"
+                    }`}
+                  />
+                  <span>{micEnabled ? "AI On" : "AI Off"}</span>
                 </button>
               )}
               <button
@@ -870,17 +930,6 @@ export default function ChatPage() {
               )}
             </div>
           </div>
-
-          {micEnabled && (
-            <div className="mb-3 flex items-center justify-between gap-2 rounded-xl border border-[#FF6B2C]/35 bg-[#FF6B2C]/10 px-3.5 py-2 text-xs text-[#F7F3FF]">
-              <span>{VOICE_STATE_LABELS[voiceState]}</span>
-              {liveTranscript && (
-                <span className="truncate font-mono text-[11px] text-[#2EE6A6]">
-                  “{liveTranscript}”
-                </span>
-              )}
-            </div>
-          )}
 
           {notice && (
             <div
@@ -1106,19 +1155,27 @@ export default function ChatPage() {
                 aria-label="Message Twiggy Genie"
                 className="focus-ring flex-1 rounded-2xl border border-white/15 bg-black/30 px-4 py-3 text-sm text-[#F7F3FF] placeholder:text-[#F7F3FF]/35 disabled:opacity-60"
               />
-              {voiceSupported && (
+              {wakeSupported && (
                 <button
                   type="button"
                   onClick={toggleVoice}
-                  aria-label={listening ? "Stop voice input" : "Start voice ordering"}
-                  title={listening ? "Listening… tap to stop" : "Voice order"}
+                  aria-label={
+                    voiceState === "LISTENING"
+                      ? "Stop listening"
+                      : "Start voice command"
+                  }
+                  title={
+                    voiceState === "LISTENING"
+                      ? "Listening… tap to return to standby"
+                      : "Tap to speak a command"
+                  }
                   className={`focus-ring rounded-2xl border px-3.5 py-3 text-sm font-semibold transition ${
-                    listening
-                      ? "animate-pulse border-[#FF3D81] bg-[#FF3D81]/25 text-[#FF3D81]"
+                    voiceState === "LISTENING" || voiceState === "WAKE_WORD_DETECTED"
+                      ? "animate-pulse border-[#2EE6A6] bg-[#2EE6A6]/20 text-[#2EE6A6]"
                       : "border-white/15 bg-white/6 text-[#F7F3FF]/80 hover:border-[#FF6B2C]/60 hover:text-white"
                   }`}
                 >
-                  {listening ? "Stop" : "Mic"}
+                  {voiceState === "LISTENING" ? "Stop" : "Mic"}
                 </button>
               )}
               <button

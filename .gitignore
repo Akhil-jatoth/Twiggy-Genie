@@ -20,3 +20,4 @@ next-env.d.ts
 .gradle-cache/
 
 mobile/android/build/
+.vercel

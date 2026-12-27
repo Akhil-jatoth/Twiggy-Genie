@@ -17,7 +17,7 @@ const Color kInk = Color(0xFFF7F3FF);
 
 const String kDefaultUrl = String.fromEnvironment(
   'APP_URL',
-  defaultValue: 'http://10.175.108.46:3000',
+  defaultValue: 'https://twiggy-genie-rose-seven.vercel.app',
 );
 
 Future<void> main() async {
@@ -71,10 +71,15 @@ class _GenieWebShellState extends State<GenieWebShell> {
   bool _sttInitialized = false;
   bool _voiceActive = false;
   bool _isSpeaking = false;
+  int _speakTurnId = 0;
+  String _lastSpokenLower = '';
+  DateTime _speakStartedAt = DateTime.fromMillisecondsSinceEpoch(0);
   String _afterSpeakState = 'STANDBY';
   bool _hinglish = false;
   String _lastRecognizedWords = '';
   bool _sentFinalForUtterance = false;
+  bool _micPermissionDenied = false;
+  DateTime? _lastBackPressAt;
 
   String _serverUrl = kDefaultUrl;
   bool _ready = false;
@@ -95,12 +100,12 @@ class _GenieWebShellState extends State<GenieWebShell> {
   }
 
   Future<void> _initVoiceEngines() async {
-    await _tts.setLanguage('en-IN');
-    await _tts.setPitch(1.05);
-    await _tts.setSpeechRate(0.46);
+    await _tts.setLanguage('en-GB');
+    await _tts.setPitch(0.88);
+    await _tts.setSpeechRate(0.47);
     await _tts.awaitSpeakCompletion(true);
 
-    // Prefer a polite Indian/English female voice if available on the device
+    // Prefer a refined British/English male voice (JARVIS-style) if available on the device
     try {
       final rawVoices = await _tts.getVoices;
       if (rawVoices is List) {
@@ -110,12 +115,38 @@ class _GenieWebShellState extends State<GenieWebShell> {
           if (item is Map) {
             final name = (item['name'] ?? '').toString().toLowerCase();
             final locale = (item['locale'] ?? '').toString().toLowerCase();
-            if (!locale.startsWith('en-in') && !locale.startsWith('en-gb') && !locale.startsWith('en-us')) {
+            if (!locale.startsWith('en-gb') && !locale.startsWith('en-us') && !locale.startsWith('en-in')) {
               continue;
             }
             int score = 0;
-            if (locale.startsWith('en-in')) score += 40;
+            if (locale.startsWith('en-gb')) score += 60;
+            else if (locale.startsWith('en-us')) score += 30;
+            else if (locale.startsWith('en-in')) score += 20;
+
+            // Google TTS UK/US/IN male voice identifiers
+            if (name.contains('gbd') ||
+                name.contains('rjs') ||
+                name.contains('iom') ||
+                name.contains('tpd') ||
+                name.contains('enc') ||
+                name.contains('end') ||
+                name.contains('male') ||
+                name.contains('ryan') ||
+                name.contains('george') ||
+                name.contains('daniel') ||
+                name.contains('arthur') ||
+                name.contains('ravi') ||
+                name.contains('prabhat') ||
+                name.contains('madhur') ||
+                name.contains('hemant')) {
+              score += 70;
+            }
+            if (name.contains('network')) score += 10;
             if (name.contains('female') ||
+                name.contains('gba') ||
+                name.contains('gbb') ||
+                name.contains('gbc') ||
+                name.contains('fis') ||
                 name.contains('neerja') ||
                 name.contains('heera') ||
                 name.contains('swara') ||
@@ -123,17 +154,7 @@ class _GenieWebShellState extends State<GenieWebShell> {
                 name.contains('ene') ||
                 name.contains('ena') ||
                 name.contains('iob')) {
-              score += 50;
-            }
-            if (name.contains('network')) score += 10;
-            if (name.contains('male') ||
-                name.contains('enc') ||
-                name.contains('end') ||
-                name.contains('ravi') ||
-                name.contains('hemant') ||
-                name.contains('prabhat') ||
-                name.contains('madhur')) {
-              score -= 100;
+              score -= 120;
             }
             if (score > bestScore) {
               bestScore = score;
@@ -149,18 +170,20 @@ class _GenieWebShellState extends State<GenieWebShell> {
         }
       }
     } catch (_) {
-      // Fallback to default en-IN voice
+      // Fallback to default en-GB voice
     }
 
     _tts.setCompletionHandler(() {
+      if (!_isSpeaking) return;
       _isSpeaking = false;
       _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
-      if (_voiceActive) {
+      if (_voiceActive && !_stt.isListening) {
         _startListening();
       }
     });
 
     _tts.setErrorHandler((_) {
+      if (!_isSpeaking) return;
       _isSpeaking = false;
       _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
     });
@@ -176,9 +199,15 @@ class _GenieWebShellState extends State<GenieWebShell> {
   }
 
   Future<void> _startListening() async {
-    if (!_voiceActive || _isSpeaking) return;
-    final micStatus = await Permission.microphone.request();
-    if (!micStatus.isGranted) return;
+    if (!_voiceActive || _micPermissionDenied) return;
+    final micStatus = await Permission.microphone.status;
+    if (!micStatus.isGranted) {
+      final requested = await Permission.microphone.request();
+      if (!requested.isGranted) {
+        _micPermissionDenied = true;
+        return;
+      }
+    }
 
     if (!_sttInitialized) {
       _sttInitialized = await _stt.initialize(
@@ -192,9 +221,9 @@ class _GenieWebShellState extends State<GenieWebShell> {
               });
               _lastRecognizedWords = '';
             }
-            if (_voiceActive && !_isSpeaking) {
-              Future<void>.delayed(const Duration(milliseconds: 300), () {
-                if (_voiceActive && !_isSpeaking && !_stt.isListening) {
+            if (_voiceActive) {
+              Future<void>.delayed(const Duration(milliseconds: 1500), () {
+                if (_voiceActive && !_stt.isListening) {
                   _startListening();
                 }
               });
@@ -202,9 +231,9 @@ class _GenieWebShellState extends State<GenieWebShell> {
           }
         },
         onError: (_) {
-          if (_voiceActive && !_isSpeaking) {
-            Future<void>.delayed(const Duration(milliseconds: 600), () {
-              if (_voiceActive && !_isSpeaking && !_stt.isListening) {
+          if (_voiceActive) {
+            Future<void>.delayed(const Duration(milliseconds: 1800), () {
+              if (_voiceActive && !_stt.isListening) {
                 _startListening();
               }
             });
@@ -219,6 +248,8 @@ class _GenieWebShellState extends State<GenieWebShell> {
     _sentFinalForUtterance = false;
 
     await _stt.listen(
+      listenFor: const Duration(minutes: 5),
+      pauseFor: const Duration(seconds: 10),
       listenOptions: SpeechListenOptions(
         localeId: _hinglish ? 'hi_IN' : 'en_IN',
         partialResults: true,
@@ -226,6 +257,24 @@ class _GenieWebShellState extends State<GenieWebShell> {
       ),
       onResult: (result) {
         final words = result.recognizedWords.trim();
+        if (_isSpeaking) {
+          final elapsedMs =
+              DateTime.now().difference(_speakStartedAt).inMilliseconds;
+          final lower = words.toLowerCase();
+          final isEcho =
+              elapsedMs < 450 ||
+              (_lastSpokenLower.isNotEmpty &&
+                  (_lastSpokenLower.contains(lower) ||
+                      (lower.length > 12 &&
+                          lower.contains(_lastSpokenLower.substring(0, 12)))));
+          if (isEcho || words.length < 2) {
+            return;
+          }
+          // Immediate native barge-in: stop TTS right away when user speaks
+          _isSpeaking = false;
+          _speakTurnId += 1;
+          _tts.stop();
+        }
         if (words.isNotEmpty) {
           _lastRecognizedWords = words;
         }
@@ -255,21 +304,29 @@ class _GenieWebShellState extends State<GenieWebShell> {
           _notifyJs('onSpeakDone', {'afterState': _afterSpeakState});
           return;
         }
+        _speakTurnId += 1;
+        final myTurn = _speakTurnId;
         _isSpeaking = true;
-        if (_stt.isListening) {
-          await _stt.stop();
+        _lastSpokenLower = text.toLowerCase();
+        _speakStartedAt = DateTime.now();
+        if (reqLocale != null &&
+            reqLocale.isNotEmpty &&
+            !reqLocale.toLowerCase().startsWith('en')) {
+          await _tts.setLanguage(reqLocale);
+        } else if (_hinglish) {
+          await _tts.setLanguage('hi-IN');
         }
-        await _tts.setLanguage(
-          reqLocale != null && reqLocale.isNotEmpty
-              ? reqLocale
-              : (_hinglish ? 'hi-IN' : 'en-IN'),
-        );
         await _tts.stop();
+        if (myTurn != _speakTurnId) return;
         await _tts.speak(text);
+        if (_voiceActive && !_stt.isListening) {
+          await _startListening();
+        }
       } else if (action == 'stopSpeaking') {
+        _speakTurnId += 1;
         _isSpeaking = false;
         await _tts.stop();
-        if (_voiceActive) {
+        if (_voiceActive && !_stt.isListening) {
           await _startListening();
         }
       } else if (action == 'startListening') {
@@ -287,21 +344,29 @@ class _GenieWebShellState extends State<GenieWebShell> {
   }
 
   Future<void> _initApp() async {
-    await Permission.microphone.request();
-    await _initVoiceEngines();
-
-    final prefs = await SharedPreferences.getInstance();
-    final saved = prefs.getString(_prefKeyUrl);
-    final targetUrl = (saved != null && saved.isNotEmpty) ? saved : kDefaultUrl;
+    String targetUrl = kDefaultUrl;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final saved = prefs.getString(_prefKeyUrl);
+      if (saved != null && saved.isNotEmpty) {
+        targetUrl = saved;
+      }
+    } catch (_) {
+      // Fallback to default URL
+    }
 
     final params = const PlatformWebViewControllerCreationParams();
     final controller = WebViewController.fromPlatformCreationParams(
       params,
       onPermissionRequest: (request) async {
-        final status = await Permission.microphone.request();
-        if (status.isGranted) {
-          await request.grant();
-        } else {
+        try {
+          final status = await Permission.microphone.request();
+          if (status.isGranted) {
+            await request.grant();
+          } else {
+            await request.deny();
+          }
+        } catch (_) {
           await request.deny();
         }
       },
@@ -351,6 +416,19 @@ class _GenieWebShellState extends State<GenieWebShell> {
       _controller = controller;
       _ready = true;
     });
+
+    // Initialize mic permission & TTS asynchronously so app UI never blocks on startup
+    Future<void>(() async {
+      try {
+        final status = await Permission.microphone.request();
+        if (!status.isGranted) {
+          _micPermissionDenied = true;
+        }
+      } catch (_) {}
+      try {
+        await _initVoiceEngines().timeout(const Duration(seconds: 4));
+      } catch (_) {}
+    });
   }
 
   Future<void> _saveAndLoadUrl(String raw) async {
@@ -385,7 +463,7 @@ class _GenieWebShellState extends State<GenieWebShell> {
               controller: textCtrl,
               style: const TextStyle(color: kInk, fontSize: 13),
               decoration: InputDecoration(
-                hintText: 'http://10.175.108.46:3000',
+                hintText: 'https://twiggy-genie-rose-seven.vercel.app',
                 hintStyle: TextStyle(color: kInk.withValues(alpha: 0.4)),
                 filled: true,
                 fillColor: Colors.black26,
@@ -399,6 +477,11 @@ class _GenieWebShellState extends State<GenieWebShell> {
               spacing: 8,
               runSpacing: 8,
               children: [
+                ActionChip(
+                  label: const Text('Live Cloud'),
+                  onPressed: () =>
+                      textCtrl.text = 'https://twiggy-genie-rose-seven.vercel.app',
+                ),
                 ActionChip(
                   label: const Text('PC Wi-Fi'),
                   onPressed: () => textCtrl.text = 'http://10.175.108.46:3000',
@@ -436,10 +519,37 @@ class _GenieWebShellState extends State<GenieWebShell> {
       onPopInvokedWithResult: (didPop, _) async {
         if (didPop) return;
         final ctrl = _controller;
-        if (ctrl != null && await ctrl.canGoBack()) {
-          await ctrl.goBack();
-        } else {
+        if (ctrl != null) {
+          try {
+            final handled = await ctrl.runJavaScriptReturningResult(
+              'window.__twiggyHandleBack ? window.__twiggyHandleBack() : false',
+            );
+            if (handled == true || handled == 'true') {
+              return;
+            }
+          } catch (_) {
+            // ignore JS bridge error
+          }
+          if (await ctrl.canGoBack()) {
+            await ctrl.goBack();
+            return;
+          }
+        }
+        final now = DateTime.now();
+        if (_lastBackPressAt != null &&
+            now.difference(_lastBackPressAt!) < const Duration(seconds: 2)) {
           await SystemNavigator.pop();
+          return;
+        }
+        _lastBackPressAt = now;
+        if (mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            const SnackBar(
+              content: Text('Press back again to exit Twiggy Genie'),
+              duration: Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
         }
       },
       child: Scaffold(

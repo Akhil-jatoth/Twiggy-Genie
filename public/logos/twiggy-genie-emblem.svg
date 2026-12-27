@@ -1,0 +1,40 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="eBg" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#160D2A" />
+      <stop offset="100%" stop-color="#07040F" />
+    </linearGradient>
+    <linearGradient id="eSaffron" x1="24" y1="26" x2="104" y2="104" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B2C" />
+      <stop offset="100%" stop-color="#FF3D81" />
+    </linearGradient>
+    <linearGradient id="eCyan" x1="32" y1="20" x2="96" y2="70" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#22D3EE" />
+      <stop offset="100%" stop-color="#2EE6A6" />
+    </linearGradient>
+  </defs>
+
+  <rect x="4" y="4" width="120" height="120" rx="60" fill="url(#eBg)" stroke="url(#eSaffron)" stroke-width="2.5" stroke-opacity="0.65" />
+
+  <!-- Genie Magic Swirl -->
+  <path
+    d="M42 52C42 38 52 28 64 28C76 28 84 36 84 46C84 54 76 60 66 60C58 60 54 55 54 49C54 44 58 40 63 40"
+    stroke="url(#eCyan)"
+    stroke-width="4.5"
+    stroke-linecap="round"
+  />
+  <circle cx="64" cy="48" r="4" fill="#FFFFFF" />
+
+  <!-- Gourmet Bowl -->
+  <path
+    d="M28 68H100C100 88.9868 83.8823 102 64 102C44.1177 102 28 88.9868 28 68Z"
+    fill="url(#eSaffron)"
+  />
+  <path
+    d="M46 105H82"
+    stroke="#F7F3FF"
+    stroke-opacity="0.8"
+    stroke-width="4"
+    stroke-linecap="round"
+  />
+</svg>

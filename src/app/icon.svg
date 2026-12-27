@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" fill="none">
+  <defs>
+    <linearGradient id="bgGrad" x1="0" y1="0" x2="128" y2="128" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#140C24" />
+      <stop offset="100%" stop-color="#080510" />
+    </linearGradient>
+    <linearGradient id="brandGrad" x1="20" y1="20" x2="108" y2="108" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#FF6B2C" />
+      <stop offset="55%" stop-color="#FF3D81" />
+      <stop offset="100%" stop-color="#A855F7" />
+    </linearGradient>
+    <linearGradient id="mintGrad" x1="40" y1="32" x2="88" y2="90" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2EE6A6" />
+      <stop offset="100%" stop-color="#22D3EE" />
+    </linearGradient>
+  </defs>
+  <rect x="4" y="4" width="120" height="120" rx="30" fill="url(#bgGrad)" stroke="rgba(255,255,255,0.14)" stroke-width="2" />
+  <path d="M64 20L68.5 31.5L80 36L68.5 40.5L64 52L59.5 40.5L48 36L59.5 31.5L64 20Z" fill="url(#mintGrad)" />
+  <path d="M28 84C28 63.0132 44.1177 46 64 46C83.8823 46 100 63.0132 100 84H28Z" fill="url(#brandGrad)" fill-opacity="0.22" stroke="url(#brandGrad)" stroke-width="4.5" stroke-linejoin="round" />
+  <rect x="48" y="68" width="5" height="10" rx="2.5" fill="#22D3EE" />
+  <rect x="57" y="60" width="5" height="18" rx="2.5" fill="#2EE6A6" />
+  <rect x="66" y="63" width="5" height="15" rx="2.5" fill="#FF6B2C" />
+  <rect x="75" y="69" width="5" height="9" rx="2.5" fill="#FF3D81" />
+  <rect x="22" y="90" width="84" height="7" rx="3.5" fill="url(#brandGrad)" />
+</svg>

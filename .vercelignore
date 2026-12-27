@@ -1,0 +1,11 @@
+mobile
+.next
+node_modules
+.git
+.env.local
+.gradle-cache
+.local-mongo-data
+.vercel
+coverage
+dist
+tmp

@@ -185,6 +185,8 @@ export interface OrderView {
   totalAmount: number;
   deliveryAddress: string;
   deliveryCity: City;
+  restaurantLocation: { lat: number; lng: number };
+  deliveryLocation: { lat: number; lng: number };
   etaMinutes: number;
   placedAt: string;
   cancelledAt: string | null;
@@ -327,9 +329,18 @@ export async function searchRestaurants(
   if (restaurants.length === 0) return [];
 
   const restaurantIds = restaurants.map((r) => r.id);
-  const allDishes = await c.dishes
-    .find({ restaurant_id: { $in: restaurantIds } })
-    .toArray();
+  const dishFilter: Record<string, unknown> = {
+    restaurant_id: { $in: restaurantIds },
+  };
+  if (input.veg === true) dishFilter.veg_type = "veg";
+  if (input.jainOnly === true) dishFilter.jain_friendly = true;
+  if (input.maxPrice !== undefined) dishFilter.price = { $lte: input.maxPrice };
+  if (input.maxSpice !== undefined) dishFilter.spice_level = { $lte: input.maxSpice };
+  if (input.excludeAllergens && input.excludeAllergens.length > 0) {
+    dishFilter.allergens = { $nin: input.excludeAllergens };
+  }
+
+  const allDishes = await c.dishes.find(dishFilter).toArray();
 
   const dishesByRest = new Map<string, DishDoc[]>();
   for (const dish of allDishes) {
@@ -851,13 +862,20 @@ async function formatOrderView(
   const db = await getDb();
   const c = getCollections(db);
 
-  const [restaurant, events] = await Promise.all([
+  const [restaurant, profile, events] = await Promise.all([
     c.restaurants.findOne({ id: order.restaurantId }),
+    c.profiles.findOne({ userId: order.userId }),
     c.order_events
       .find({ orderId: order._id, userId: order.userId })
       .sort({ createdAt: 1 })
       .toArray(),
   ]);
+
+  const fallbackCenter = CITY_CENTERS[order.deliveryCity] ?? CITY_CENTERS.Hyderabad;
+  const restaurantLocation = restaurant
+    ? { lat: restaurant.lat, lng: restaurant.lng }
+    : fallbackCenter;
+  const deliveryLocation = profile?.location ?? fallbackCenter;
 
   const tracking = calculateOrderState(order, now);
 
@@ -871,6 +889,8 @@ async function formatOrderView(
     totalAmount: order.totalAmount,
     deliveryAddress: order.deliveryAddress,
     deliveryCity: order.deliveryCity,
+    restaurantLocation,
+    deliveryLocation,
     etaMinutes: order.etaMinutes,
     placedAt: order.placedAt.toISOString(),
     cancelledAt: order.cancelledAt ? order.cancelledAt.toISOString() : null,

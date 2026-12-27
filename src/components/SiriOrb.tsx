@@ -1,12 +1,6 @@
 "use client";
 
-import { useState } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import {
-  VOICE_STATE_LABELS,
-  isAssistantOverlayActive,
-  type AssistantState,
-} from "@/lib/voiceState";
+import { motion } from "framer-motion";
 
 export interface HudToolStep {
   tool: string;
@@ -14,110 +8,109 @@ export interface HudToolStep {
   summary: string;
 }
 
-interface SiriOrbOverlayProps {
-  state: AssistantState;
-  transcript?: string;
-  lastReply?: string;
-  currentAction?: string | null;
-  toolSteps?: HudToolStep[];
-  muted?: boolean;
-  micEnabled?: boolean;
-  errorMessage?: string | null;
-  onToggleMute?: () => void;
-  onToggleMic?: () => void;
-  onStopSpeaking?: () => void;
-  onDismiss?: () => void;
-  onTextSubmit?: (text: string) => void;
-}
-
 export function SiriOrbGraphic({
   active,
   size = "lg",
 }: {
   active: boolean;
-  size?: "sm" | "lg";
+  size?: "sm" | "md" | "lg";
 }) {
-  const dim = size === "sm" ? "h-7 w-7" : "h-28 w-28";
+  const dim =
+    size === "sm" ? "h-8 w-8" : size === "md" ? "h-14 w-14" : "h-20 w-20";
 
   return (
     <div
-      className={`relative flex items-center justify-center rounded-full ${dim}`}
+      className={`relative flex shrink-0 items-center justify-center rounded-full ${dim}`}
       aria-hidden="true"
     >
-      {/* Outer ambient halo */}
+      {/* Outer ambient Siri aura */}
       <motion.div
         animate={
           active
-            ? { scale: [1, 1.18, 1], opacity: [0.55, 0.9, 0.55] }
-            : { scale: 1, opacity: 0.3 }
+            ? { scale: [1, 1.16, 1], opacity: [0.55, 0.9, 0.55] }
+            : { scale: 1, opacity: 0.28 }
         }
         transition={{ duration: 2.2, repeat: Infinity, ease: "easeInOut" }}
         className="absolute inset-[-18%] rounded-full blur-xl"
         style={{
           background:
-            "radial-gradient(circle, rgba(46,230,166,0.55) 0%, rgba(255,61,129,0.45) 50%, rgba(255,107,44,0.35) 100%)",
+            "radial-gradient(circle, rgba(34,211,238,0.5) 0%, rgba(168,85,247,0.45) 48%, rgba(251,113,133,0.4) 100%)",
         }}
       />
 
-      {/* Deep sphere shell */}
-      <div className="relative h-full w-full overflow-hidden rounded-full border border-white/25 bg-[#080512] shadow-[0_0_40px_rgba(255,61,129,0.35)]">
-        {/* Swirling Ribbon 1 (Mint / Cyan) */}
+      {/* Deep translucent Siri sphere shell */}
+      <div
+        className="relative h-full w-full overflow-hidden rounded-full border border-white/25 shadow-[0_0_36px_rgba(34,211,238,0.32),0_0_24px_rgba(255,61,129,0.28)]"
+        style={{
+          background:
+            "radial-gradient(circle at 30% 25%, #0B253B 0%, #0A1026 52%, #2B0924 100%)",
+        }}
+      >
+        {/* Cyan / Aqua overlapping petal */}
         <motion.div
           animate={
             active
-              ? { rotate: 360, scale: [1, 1.15, 0.95, 1] }
-              : { rotate: 0, scale: 1 }
+              ? { rotate: [0, 360], scale: [1, 1.14, 0.94, 1] }
+              : { rotate: 18, scale: 1 }
           }
-          transition={{ duration: 4.5, repeat: Infinity, ease: "linear" }}
-          className="absolute inset-[-25%] rounded-[42%] opacity-85 mix-blend-screen blur-[6px]"
+          transition={{ duration: 5.2, repeat: Infinity, ease: "linear" }}
+          className="absolute inset-[10%] rounded-[42%_58%_60%_40%/55%_40%_60%_45%] opacity-90 mix-blend-screen blur-[3px]"
           style={{
             background:
-              "conic-gradient(from 0deg, transparent 0%, #2EE6A6 30%, #38BDF8 55%, transparent 80%)",
+              "radial-gradient(ellipse at 35% 40%, rgba(34,211,238,0.95) 0%, rgba(56,189,248,0.65) 48%, transparent 78%)",
           }}
         />
 
-        {/* Swirling Ribbon 2 (Pink / Magenta) */}
+        {/* Pink / Rose lower petal */}
         <motion.div
           animate={
             active
-              ? { rotate: -360, scale: [1.05, 0.92, 1.12, 1.05] }
-              : { rotate: 0, scale: 1 }
+              ? { rotate: [0, -360], scale: [1.04, 0.92, 1.12, 1.04] }
+              : { rotate: -24, scale: 1 }
           }
-          transition={{ duration: 3.6, repeat: Infinity, ease: "linear" }}
-          className="absolute inset-[-22%] rounded-[45%] opacity-85 mix-blend-screen blur-[6px]"
+          transition={{ duration: 4.3, repeat: Infinity, ease: "linear" }}
+          className="absolute inset-[8%] rounded-[58%_42%_45%_55%/40%_60%_40%_60%] opacity-90 mix-blend-screen blur-[3px]"
           style={{
             background:
-              "conic-gradient(from 120deg, transparent 0%, #FF3D81 35%, #A855F7 65%, transparent 90%)",
+              "radial-gradient(ellipse at 45% 68%, rgba(251,113,133,0.95) 0%, rgba(255,61,129,0.7) 50%, transparent 78%)",
           }}
         />
 
-        {/* Swirling Ribbon 3 (Saffron / Warm Glow) */}
+        {/* Electric Blue / Violet right petal */}
         <motion.div
           animate={
             active
-              ? { rotate: 360, scale: [0.95, 1.1, 1] }
-              : { rotate: 0, scale: 1 }
+              ? { rotate: [120, 480], scale: [0.96, 1.12, 1] }
+              : { rotate: 120, scale: 1 }
           }
-          transition={{ duration: 5.4, repeat: Infinity, ease: "linear" }}
-          className="absolute inset-[-20%] rounded-[38%] opacity-80 mix-blend-screen blur-[7px]"
+          transition={{ duration: 6.0, repeat: Infinity, ease: "linear" }}
+          className="absolute inset-[12%] rounded-[46%_54%_38%_62%/60%_44%_56%_40%] opacity-85 mix-blend-screen blur-[3.5px]"
           style={{
             background:
-              "conic-gradient(from 240deg, transparent 0%, #FF6B2C 40%, #F472B6 70%, transparent 95%)",
+              "radial-gradient(ellipse at 70% 45%, rgba(96,165,250,0.95) 0%, rgba(168,85,247,0.7) 52%, transparent 80%)",
           }}
         />
 
-        {/* Bright Siri Core */}
+        {/* Luminous white Siri core */}
         <motion.div
           animate={
             active
-              ? { scale: [0.9, 1.18, 0.9], opacity: [0.85, 1, 0.85] }
-              : { scale: 0.9, opacity: 0.65 }
+              ? { scale: [0.88, 1.18, 0.88], opacity: [0.9, 1, 0.9] }
+              : { scale: 0.9, opacity: 0.72 }
           }
           transition={{ duration: 1.6, repeat: Infinity, ease: "easeInOut" }}
-          className="absolute inset-[28%] rounded-full blur-[5px]"
+          className="absolute inset-[27%] rounded-full blur-[4px]"
           style={{
             background:
-              "radial-gradient(circle, #FFFFFF 0%, rgba(255,255,255,0.6) 45%, transparent 80%)",
+              "radial-gradient(circle, #FFFFFF 0%, rgba(255,255,255,0.75) 42%, transparent 78%)",
+          }}
+        />
+
+        {/* Subtle glass rim highlight */}
+        <div
+          className="pointer-events-none absolute inset-0 rounded-full"
+          style={{
+            boxShadow: "inset 0 1px 6px rgba(255,255,255,0.28)",
           }}
         />
       </div>
@@ -125,181 +118,34 @@ export function SiriOrbGraphic({
   );
 }
 
-export function SiriOrbOverlay({
-  state,
-  transcript,
-  lastReply,
-  currentAction,
-  toolSteps = [],
-  muted = false,
-  micEnabled = true,
-  errorMessage,
-  onToggleMute,
-  onToggleMic,
-  onStopSpeaking,
-  onDismiss,
-  onTextSubmit,
-}: SiriOrbOverlayProps) {
-  const [fallbackText, setFallbackText] = useState("");
-  const showOverlay = isAssistantOverlayActive(state);
-  const isAnimated =
-    state === "WAKE_WORD_DETECTED" ||
-    state === "LISTENING" ||
-    state === "PROCESSING" ||
-    state === "EXECUTING_TOOL" ||
-    state === "SPEAKING";
-
-  const handleFallbackSend = (e: React.FormEvent) => {
-    e.preventDefault();
-    const trimmed = fallbackText.trim();
-    if (!trimmed || !onTextSubmit) return;
-    setFallbackText("");
-    onTextSubmit(trimmed);
-  };
-
+export function VoiceWaveform({ active }: { active: boolean }) {
+  const heights = [0.45, 0.9, 0.65, 1, 0.55];
   return (
-    <AnimatePresence>
-      {showOverlay && (
-        <motion.div
-          key="siri-orb-overlay"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
-          onClick={onDismiss}
-          className="fixed inset-0 z-50 flex flex-col items-center justify-center bg-[#06030D]/82 px-4 backdrop-blur-xl"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.92, y: 18 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.92, y: 18 }}
-            transition={{ duration: 0.22 }}
-            onClick={(e) => e.stopPropagation()}
-            className="flex w-full max-w-md flex-col items-center gap-4 rounded-3xl border border-white/15 bg-[#0D0819]/92 px-6 py-7 text-center shadow-[0_0_90px_rgba(255,61,129,0.28)] backdrop-blur-2xl"
-          >
-            {/* State pill */}
-            <span className="inline-flex items-center gap-2 rounded-full border border-white/12 bg-white/5 px-3 py-1 text-[11px] font-semibold uppercase tracking-wider text-[#F7F3FF]/80">
-              <span
-                className={`h-2 w-2 rounded-full ${
-                  state === "ERROR"
-                    ? "bg-[#FF3D81]"
-                    : state === "AWAITING_CONFIRMATION"
-                      ? "bg-[#FF6B2C]"
-                      : "animate-pulse bg-[#2EE6A6]"
-                }`}
-              />
-              {state.replace(/_/g, " ")}
-            </span>
-
-            <SiriOrbGraphic active={isAnimated} size="lg" />
-
-            <div className="w-full space-y-2">
-              <p className="font-display text-base font-bold text-[#F7F3FF]">
-                {VOICE_STATE_LABELS[state]}
-              </p>
-
-              {transcript && (
-                <p className="mx-auto max-w-sm rounded-xl border border-[#2EE6A6]/25 bg-[#2EE6A6]/10 px-3 py-2 text-sm font-medium text-[#2EE6A6]">
-                  “{transcript}”
-                </p>
-              )}
-
-              {errorMessage && state === "ERROR" && (
-                <p className="mx-auto max-w-sm rounded-xl border border-[#FF3D81]/35 bg-[#FF3D81]/12 px-3 py-2 text-xs text-[#FF3D81]">
-                  {errorMessage}
-                </p>
-              )}
-
-              {currentAction && (
-                <p className="mx-auto max-w-sm rounded-xl border border-[#FF6B2C]/30 bg-[#FF6B2C]/12 px-3 py-1.5 text-xs font-medium text-[#FF6B2C]">
-                  Action: {currentAction}
-                </p>
-              )}
-
-              {toolSteps.length > 0 && (
-                <div className="flex flex-wrap justify-center gap-1.5 pt-1">
-                  {toolSteps.slice(-4).map((t, i) => (
-                    <span
-                      key={`${t.tool}-${i}`}
-                      className={`rounded-full border px-2.5 py-0.5 text-[11px] ${
-                        t.ok
-                          ? "border-[#2EE6A6]/30 bg-[#2EE6A6]/10 text-[#2EE6A6]"
-                          : "border-[#FF3D81]/35 bg-[#FF3D81]/10 text-[#FF3D81]"
-                      }`}
-                    >
-                      {t.tool}: {t.summary}
-                    </span>
-                  ))}
-                </div>
-              )}
-
-              {lastReply && (state === "SPEAKING" || state === "AWAITING_CONFIRMATION") && (
-                <p className="mx-auto max-h-28 overflow-y-auto rounded-2xl border border-white/10 bg-white/5 px-3.5 py-2.5 text-left text-xs leading-relaxed text-[#F7F3FF]/85">
-                  {lastReply}
-                </p>
-              )}
-            </div>
-
-            {onTextSubmit && (
-              <form onSubmit={handleFallbackSend} className="flex w-full gap-2 pt-1">
-                <input
-                  type="text"
-                  value={fallbackText}
-                  onChange={(e) => setFallbackText(e.target.value)}
-                  placeholder="Or type a command…"
-                  className="focus-ring min-w-0 flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#F7F3FF] placeholder:text-[#F7F3FF]/40"
-                />
-                <button
-                  type="submit"
-                  disabled={!fallbackText.trim()}
-                  className="btn-primary rounded-xl px-3.5 py-2 text-xs font-semibold disabled:opacity-45"
-                >
-                  Send
-                </button>
-              </form>
-            )}
-
-            <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-              {state === "SPEAKING" && onStopSpeaking && (
-                <button
-                  type="button"
-                  onClick={onStopSpeaking}
-                  className="focus-ring rounded-full border border-[#FF6B2C]/40 bg-[#FF6B2C]/15 px-3.5 py-1.5 text-xs font-semibold text-[#FF6B2C] hover:bg-[#FF6B2C]/25"
-                >
-                  Stop speaking
-                </button>
-              )}
-              {onToggleMute && (
-                <button
-                  type="button"
-                  onClick={onToggleMute}
-                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
-                >
-                  {muted ? "Unmute voice" : "Mute voice"}
-                </button>
-              )}
-              {onToggleMic && (
-                <button
-                  type="button"
-                  onClick={onToggleMic}
-                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
-                >
-                  {micEnabled ? "Mic Off" : "Mic On"}
-                </button>
-              )}
-              {onDismiss && (
-                <button
-                  type="button"
-                  onClick={onDismiss}
-                  className="focus-ring rounded-full border border-white/15 bg-white/6 px-3.5 py-1.5 text-xs font-semibold text-[#F7F3FF]/80 hover:bg-white/12"
-                >
-                  Standby
-                </button>
-              )}
-            </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    <div className="flex h-4 items-center gap-0.5" aria-hidden="true">
+      {heights.map((h, i) => (
+        <motion.span
+          key={i}
+          animate={
+            active
+              ? {
+                  scaleY: [0.35, h, 0.4, 0.95, 0.35],
+                  opacity: [0.65, 1, 0.75, 1, 0.65],
+                }
+              : { scaleY: 0.3, opacity: 0.35 }
+          }
+          transition={
+            active
+              ? {
+                  duration: 0.9 + i * 0.12,
+                  repeat: Infinity,
+                  ease: "easeInOut",
+                  delay: i * 0.08,
+                }
+              : { duration: 0.2 }
+          }
+          className="h-3.5 w-0.5 origin-center rounded-full bg-gradient-to-t from-[#22D3EE] via-[#A855F7] to-[#FF3D81]"
+        />
+      ))}
+    </div>
   );
 }

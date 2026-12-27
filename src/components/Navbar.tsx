@@ -19,13 +19,33 @@ export function Navbar() {
   const pathname = usePathname();
   const router = useRouter();
   const [me, setMe] = useState<MeResponse | null>(null);
+  const [cartSummary, setCartSummary] = useState<{
+    itemCount: number;
+    subtotal: number;
+  }>({ itemCount: 0, subtotal: 0 });
 
   useEffect(() => {
     let active = true;
     fetch("/api/auth/me", { credentials: "include" })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
-        if (active) setMe(data);
+        if (!active) return;
+        setMe(data);
+        if (data?.user) {
+          fetch("/api/cart", { credentials: "include" })
+            .then((r) => (r.ok ? r.json() : null))
+            .then((c) => {
+              if (active && c?.cart) {
+                setCartSummary({
+                  itemCount: Number(c.cart.itemCount || 0),
+                  subtotal: Number(c.cart.subtotal || 0),
+                });
+              }
+            })
+            .catch(() => {});
+        } else {
+          setCartSummary({ itemCount: 0, subtotal: 0 });
+        }
       })
       .catch(() => {
         if (active) setMe(null);
@@ -34,6 +54,34 @@ export function Navbar() {
       active = false;
     };
   }, [pathname]);
+
+  useEffect(() => {
+    const handleCartUpdated = (ev: Event) => {
+      const detail = (
+        ev as CustomEvent<{ itemCount?: number; subtotal?: number }>
+      ).detail;
+      if (detail) {
+        setCartSummary({
+          itemCount: Number(detail.itemCount || 0),
+          subtotal: Number(detail.subtotal || 0),
+        });
+      }
+    };
+    window.addEventListener("tg-cart-updated", handleCartUpdated);
+    const handleProfileUpdated = () => {
+      fetch("/api/auth/me", { credentials: "include" })
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (data) setMe(data);
+        })
+        .catch(() => {});
+    };
+    window.addEventListener("tg-profile-updated", handleProfileUpdated);
+    return () => {
+      window.removeEventListener("tg-cart-updated", handleCartUpdated);
+      window.removeEventListener("tg-profile-updated", handleProfileUpdated);
+    };
+  }, []);
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST", credentials: "include" });
@@ -86,14 +134,11 @@ export function Navbar() {
             href="/"
             className="focus-ring flex shrink-0 items-center gap-2.5 rounded-full pr-2"
           >
-            <span
-              className="flex h-8 w-8 items-center justify-center rounded-xl text-xs font-extrabold text-[#0B0714] shadow-lg shadow-[#FF6B2C]/25 sm:h-9 sm:w-9 sm:text-sm"
-              style={{
-                background: "linear-gradient(135deg, #FF6B2C 0%, #FF3D81 100%)",
-              }}
-            >
-              TG
-            </span>
+            <img
+              src="/logos/twiggy-genie-icon.svg"
+              alt="Twiggy Genie logo"
+              className="h-8 w-8 rounded-xl shadow-lg shadow-[#FF6B2C]/25 sm:h-9 sm:w-9"
+            />
             <div className="leading-tight">
               <span className="block whitespace-nowrap font-display text-base font-bold tracking-tight text-[#F7F3FF] sm:text-lg">
                 Twiggy Genie
@@ -194,6 +239,38 @@ export function Navbar() {
             <path d="M13.73 21a2 2 0 0 1-3.46 0" />
           </svg>
         )}
+        <button
+          type="button"
+          onClick={() => {
+            if (pathname === "/chat") {
+              window.dispatchEvent(new Event("tg-open-cart"));
+            } else {
+              router.push("/chat?cart=1");
+            }
+          }}
+          aria-label={`Cart${cartSummary.itemCount > 0 ? ` (${cartSummary.itemCount} items, ₹${cartSummary.subtotal})` : ""}`}
+          className={`focus-ring relative flex flex-1 flex-col items-center justify-center gap-0.5 py-1.5 text-[11px] font-medium transition ${
+            cartSummary.itemCount > 0
+              ? "text-[#2EE6A6]"
+              : "text-[#F7F3FF]/60 hover:text-[#F7F3FF]"
+          }`}
+        >
+          <span className="relative flex h-5 w-5 items-center justify-center">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className="h-5 w-5">
+              <circle cx="9" cy="21" r="1" />
+              <circle cx="20" cy="21" r="1" />
+              <path d="M1 1h4l2.68 13.39a2 2 0 0 0 2 1.61h9.72a2 2 0 0 0 2-1.61L23 6H6" />
+            </svg>
+            {cartSummary.itemCount > 0 && (
+              <span className="absolute -right-2.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[#FF6B2C] px-1 text-[9px] font-extrabold text-[#0B0714]">
+                {cartSummary.itemCount}
+              </span>
+            )}
+          </span>
+          <span>
+            {cartSummary.itemCount > 0 ? `₹${cartSummary.subtotal}` : "Cart"}
+          </span>
+        </button>
         {mobileTab(
           "/orders",
           "Orders",

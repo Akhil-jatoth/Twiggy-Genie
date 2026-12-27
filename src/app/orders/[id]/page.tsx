@@ -11,6 +11,8 @@ interface OrderDetail {
   totalAmount: number;
   deliveryAddress: string;
   deliveryCity: string;
+  restaurantLocation?: { lat: number; lng: number };
+  deliveryLocation?: { lat: number; lng: number };
   etaMinutes: number;
   placedAt: string;
   status: string;
@@ -41,6 +43,7 @@ export default function OrderTrackingPage() {
   const [error, setError] = useState<string | null>(null);
   const [cancelling, setCancelling] = useState(false);
   const [liveMode, setLiveMode] = useState<"sse" | "polling">("sse");
+  const [mapView, setMapView] = useState<"route" | "rider">("route");
 
   const loadOrder = useCallback(async () => {
     if (!params?.id) return;
@@ -247,6 +250,79 @@ export default function OrderTrackingPage() {
             </ol>
           </div>
         )}
+
+        {/* Live Google Map Delivery Tracker */}
+        {!isCancelled && order.restaurantLocation && order.deliveryLocation && (() => {
+          const rLat = order.restaurantLocation.lat;
+          const rLng = order.restaurantLocation.lng;
+          const dLat = order.deliveryLocation.lat;
+          const dLng = order.deliveryLocation.lng;
+          const t = Math.min(1, Math.max(0, order.tracking.progressPct / 100));
+          const riderLat = Number((rLat + (dLat - rLat) * t).toFixed(5));
+          const riderLng = Number((rLng + (dLng - rLng) * t).toFixed(5));
+          const embedUrl =
+            mapView === "route"
+              ? `https://maps.google.com/maps?f=d&source=s_d&saddr=${rLat},${rLng}&daddr=${dLat},${dLng}&output=embed`
+              : `https://maps.google.com/maps?q=${riderLat},${riderLng}&z=15&output=embed`;
+          const externalMapsUrl = `https://www.google.com/maps/dir/?api=1&origin=${rLat},${rLng}&destination=${dLat},${dLng}&travelmode=driving`;
+
+          return (
+            <div className="mt-6 rounded-2xl border border-white/12 bg-black/25 p-3.5">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-sm font-bold text-[#F7F3FF]">
+                    Live Google Maps Tracking
+                  </h2>
+                  <p className="text-[11px] text-[#F7F3FF]/60">
+                    {order.restaurantName} → {order.deliveryAddress}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setMapView("route")}
+                    className={`focus-ring rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      mapView === "route"
+                        ? "border-[#FF6B2C]/60 bg-[#FF6B2C]/20 text-[#FF6B2C]"
+                        : "border-white/15 bg-white/5 text-[#F7F3FF]/70 hover:text-white"
+                    }`}
+                  >
+                    Delivery Route
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setMapView("rider")}
+                    className={`focus-ring rounded-full border px-2.5 py-1 text-[11px] font-semibold transition ${
+                      mapView === "rider"
+                        ? "border-[#2EE6A6]/60 bg-[#2EE6A6]/20 text-[#2EE6A6]"
+                        : "border-white/15 bg-white/5 text-[#F7F3FF]/70 hover:text-white"
+                    }`}
+                  >
+                    Live Rider Pin
+                  </button>
+                  <a
+                    href={externalMapsUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="focus-ring rounded-full border border-white/15 bg-white/6 px-2.5 py-1 text-[11px] font-semibold text-[#F7F3FF]/85 hover:border-[#2EE6A6]/50 hover:text-white"
+                  >
+                    Open in Google Maps ↗
+                  </a>
+                </div>
+              </div>
+
+              <div className="overflow-hidden rounded-xl border border-white/10 bg-[#080512]">
+                <iframe
+                  title={`Google Map tracking for order ${order.id}`}
+                  src={embedUrl}
+                  loading="lazy"
+                  referrerPolicy="no-referrer-when-downgrade"
+                  className="h-64 w-full border-0 sm:h-72"
+                />
+              </div>
+            </div>
+          );
+        })()}
 
         <div className="mt-6 border-t border-white/10 pt-4">
           <h2 className="font-display text-sm font-bold text-[#F7F3FF]">Items</h2>

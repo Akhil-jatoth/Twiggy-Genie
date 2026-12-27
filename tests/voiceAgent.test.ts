@@ -19,6 +19,8 @@ describe("Voice AI 10-State Machine & Typed App Action Registry", () => {
       "STANDBY",
       "WAKE_WORD_DETECTED",
       "LISTENING",
+      "USER_INTERRUPTION_DETECTED",
+      "STOP_SPEAKING",
       "PROCESSING",
       "EXECUTING_TOOL",
       "SPEAKING",

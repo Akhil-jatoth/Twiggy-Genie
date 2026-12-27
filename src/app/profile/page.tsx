@@ -18,6 +18,27 @@ export default function ProfilePage() {
   const [diet, setDiet] = useState<Diet>("veg");
   const [allergens, setAllergens] = useState<Allergen[]>([]);
   const [defaultBudget, setDefaultBudget] = useState<string>("500");
+  const [genieKey, setGenieKey] = useState<string>("");
+  const [secretPassphrase, setSecretPassphrase] = useState<string>("");
+  const [showSecret, setShowSecret] = useState(false);
+  const [copiedKey, setCopiedKey] = useState(false);
+
+  const createClientGenieKey = () => {
+    const bytes = new Uint8Array(6);
+    crypto.getRandomValues(bytes);
+    const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, "0"))
+      .join("")
+      .toUpperCase();
+    return `TG-${hex.slice(0, 4)}-${hex.slice(4, 8)}-${hex.slice(8, 12)}`;
+  };
+
+  const createUnguessablePassphrase = () => {
+    const adj = ["Saffron", "Obsidian", "Velvet", "Cosmic", "Emerald", "Nebula", "Royal", "Amber"];
+    const noun = ["Biryani", "Mango", "Cardamom", "Pepper", "Lotus", "Truffle", "Clove", "Pistachio"];
+    const nums = new Uint32Array(3);
+    crypto.getRandomValues(nums);
+    return `${adj[nums[0] % adj.length]}-${noun[nums[1] % noun.length]}-${100 + (nums[2] % 900)}`;
+  };
 
   useEffect(() => {
     fetch("/api/profile", { credentials: "include" })
@@ -36,6 +57,8 @@ export default function ProfilePage() {
           setDefaultBudget(
             json.profile.defaultBudget ? String(json.profile.defaultBudget) : ""
           );
+          setGenieKey(json.profile.genieKey || "");
+          setSecretPassphrase(json.profile.secretPassphrase || "");
         }
       })
       .catch(() => setError("Could not load your profile."))
@@ -66,6 +89,8 @@ export default function ProfilePage() {
           diet,
           allergens,
           defaultBudget: budgetNum && budgetNum > 0 ? Math.round(budgetNum) : null,
+          ...(genieKey.trim() ? { genieKey: genieKey.trim() } : {}),
+          secretPassphrase: secretPassphrase.trim() || null,
         }),
       });
       const json = await res.json();
@@ -247,6 +272,89 @@ export default function ProfilePage() {
               placeholder="e.g. 500"
               className="focus-ring w-full rounded-xl border border-white/15 bg-black/30 px-3.5 py-2.5 text-sm text-[#F7F3FF]"
             />
+          </div>
+
+          {/* Unique Unguessable Genie Key & Secret Voice Pass */}
+          <div className="rounded-2xl border border-[#2EE6A6]/30 bg-gradient-to-br from-[#2EE6A6]/8 via-black/30 to-[#FF6B2C]/8 p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="text-xs font-bold uppercase tracking-wider text-[#2EE6A6]">
+                  Private Genie Vault
+                </span>
+                <p className="mt-0.5 text-[11px] text-[#F7F3FF]/65">
+                  Cryptographically unique ID &amp; secret code only you know.
+                </p>
+              </div>
+              <span className="rounded-full border border-[#2EE6A6]/35 bg-[#2EE6A6]/15 px-2.5 py-0.5 text-[10px] font-bold uppercase text-[#2EE6A6]">
+                Unguessable
+              </span>
+            </div>
+
+            <div className="mt-3">
+              <span className="mb-1 block text-[11px] font-semibold text-[#F7F3FF]/70">
+                Your Unique Genie Key
+              </span>
+              <div className="flex flex-wrap items-center gap-2">
+                <code className="flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 font-mono text-xs font-bold tracking-wider text-[#2EE6A6]">
+                  {genieKey || "TG-••••-••••-••••"}
+                </code>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!genieKey) return;
+                    void navigator.clipboard?.writeText(genieKey);
+                    setCopiedKey(true);
+                    window.setTimeout(() => setCopiedKey(false), 1800);
+                  }}
+                  className="focus-ring rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-xs font-semibold text-[#F7F3FF] hover:bg-white/15"
+                >
+                  {copiedKey ? "Copied" : "Copy"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setGenieKey(createClientGenieKey())}
+                  className="focus-ring rounded-xl border border-[#FF6B2C]/45 bg-[#FF6B2C]/15 px-3 py-2 text-xs font-semibold text-[#FF6B2C] hover:bg-[#FF6B2C]/25"
+                >
+                  Regenerate
+                </button>
+              </div>
+            </div>
+
+            <div className="mt-3">
+              <label
+                htmlFor="prof-secret-pass"
+                className="mb-1 block text-[11px] font-semibold text-[#F7F3FF]/70"
+              >
+                Secret Delivery / Voice Code (optional)
+              </label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="prof-secret-pass"
+                  type={showSecret ? "text" : "password"}
+                  value={secretPassphrase}
+                  onChange={(e) => setSecretPassphrase(e.target.value)}
+                  placeholder="Tap Randomize or type a secret code…"
+                  className="focus-ring min-w-[180px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 py-2 text-xs text-[#F7F3FF]"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowSecret((v) => !v)}
+                  className="focus-ring rounded-xl border border-white/15 bg-white/8 px-3 py-2 text-xs font-semibold text-[#F7F3FF]/85 hover:text-white"
+                >
+                  {showSecret ? "Hide" : "Show"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSecretPassphrase(createUnguessablePassphrase());
+                    setShowSecret(true);
+                  }}
+                  className="focus-ring rounded-xl border border-[#2EE6A6]/45 bg-[#2EE6A6]/15 px-3 py-2 text-xs font-semibold text-[#2EE6A6] hover:bg-[#2EE6A6]/25"
+                >
+                  Randomize
+                </button>
+              </div>
+            </div>
           </div>
 
           <button

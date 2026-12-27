@@ -19,6 +19,8 @@ export interface ProfileDoc {
   diet: Diet;
   allergens: Allergen[];
   defaultBudget: number | null;
+  genieKey?: string;
+  secretPassphrase?: string | null;
   updatedAt: Date;
 }
 

@@ -4,6 +4,8 @@ export type AssistantState =
   | "STANDBY"
   | "WAKE_WORD_DETECTED"
   | "LISTENING"
+  | "USER_INTERRUPTION_DETECTED"
+  | "STOP_SPEAKING"
   | "PROCESSING"
   | "EXECUTING_TOOL"
   | "SPEAKING"
@@ -18,6 +20,8 @@ export const VOICE_STATE_LABELS: Record<AssistantState, string> = {
   STANDBY: "Standby · Say “Hey Twiggy Genie”",
   WAKE_WORD_DETECTED: "Wake word detected",
   LISTENING: "Listening to your command…",
+  USER_INTERRUPTION_DETECTED: "Interruption detected…",
+  STOP_SPEAKING: "Stopping speech…",
   PROCESSING: "Understanding your request…",
   EXECUTING_TOOL: "Running Twiggy Genie tools…",
   SPEAKING: "Twiggy Genie is speaking…",
@@ -65,46 +69,8 @@ export class CommandDeduper {
 }
 
 /**
- * Plays a subtle two-tone Siri-style activation chime via Web Audio API.
- * Safe no-op if AudioContext is unavailable or blocked before user gesture.
+ * Silent no-op: user requested no mic-on chime sound.
  */
 export function playActivationChime(): void {
-  if (typeof window === "undefined") return;
-  try {
-    const AudioCtx =
-      window.AudioContext ||
-      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-
-    const ctx = new AudioCtx();
-    if (ctx.state === "suspended") {
-      void ctx.resume().catch(() => {});
-    }
-
-    const now = ctx.currentTime;
-    const tones = [
-      { freq: 587.33, start: 0, dur: 0.09 },
-      { freq: 880.0, start: 0.08, dur: 0.14 },
-    ];
-
-    for (const t of tones) {
-      const osc = ctx.createOscillator();
-      const gain = ctx.createGain();
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(t.freq, now + t.start);
-      gain.gain.setValueAtTime(0.001, now + t.start);
-      gain.gain.exponentialRampToValueAtTime(0.08, now + t.start + 0.02);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + t.start + t.dur);
-      osc.connect(gain);
-      gain.connect(ctx.destination);
-      osc.start(now + t.start);
-      osc.stop(now + t.start + t.dur + 0.02);
-    }
-
-    window.setTimeout(() => {
-      void ctx.close().catch(() => {});
-    }, 400);
-  } catch {
-    // Ignore audio errors
-  }
+  // Intentionally silent
 }

@@ -190,20 +190,45 @@ export function MobileCartSheet({
             animate={{ y: 0 }}
             exit={{ y: "100%" }}
             transition={{ type: "spring", damping: 30, stiffness: 320 }}
-            className="fixed inset-x-0 bottom-0 z-50 max-h-[82vh] overflow-y-auto rounded-t-3xl border-t border-white/15 bg-[#120C21]/95 p-5 backdrop-blur-2xl lg:hidden"
+            drag="y"
+            dragConstraints={{ top: 0 }}
+            dragElastic={{ top: 0, bottom: 0.45 }}
+            onDragEnd={(_, info) => {
+              if (info.offset.y > 85 || info.velocity.y > 380) {
+                onClose();
+              }
+            }}
+            className="fixed inset-x-0 bottom-0 z-50 flex max-h-[82vh] flex-col rounded-t-3xl border-t border-white/15 bg-[#120C21]/95 backdrop-blur-2xl lg:hidden"
           >
-            <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-white/25" />
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="font-display text-lg font-bold">Your Cart</h3>
-              <button
-                type="button"
-                onClick={onClose}
-                className="focus-ring rounded-full px-3 py-1 text-xs text-[#F7F3FF]/70 hover:bg-white/10"
-              >
-                Close
-              </button>
+            {/* Drag handle + sticky header */}
+            <div className="shrink-0 cursor-grab px-5 pt-3 pb-2 active:cursor-grabbing">
+              <div className="mx-auto mb-3 h-1.5 w-12 rounded-full bg-white/30" />
+              <div className="flex items-center justify-between">
+                <h3 className="font-display text-lg font-bold text-[#F7F3FF]">
+                  Your Cart
+                </h3>
+                <button
+                  type="button"
+                  onPointerDown={(e) => e.stopPropagation()}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onClose();
+                  }}
+                  aria-label="Close cart"
+                  className="focus-ring min-h-[36px] rounded-full border border-white/20 bg-white/10 px-4 py-1.5 text-xs font-semibold text-[#F7F3FF] hover:bg-white/20 active:scale-95"
+                >
+                  ✕ Close
+                </button>
+              </div>
             </div>
-            <CartPanelContent {...props} />
+
+            {/* Scrollable cart items */}
+            <div
+              onPointerDown={(e) => e.stopPropagation()}
+              className="flex-1 overflow-y-auto px-5 pb-6 pt-1"
+            >
+              <CartPanelContent {...props} />
+            </div>
           </motion.div>
         </>
       )}
